@@ -35,10 +35,12 @@ class _MiRecorridoPageState extends State<MiRecorridoPage> {
   String? _error;
 
   // Mes actual
-  int _clasesMes = 0;
-  int _objetivoMes = 0;
+  int _clasesMes = 0;      // clases a las que vino este mes
+  int _objetivoMes = 0;    // clases programadas este mes
+  int _pendientesMes = 0;  // clases de este mes que todavía no pasaron
 
-  // Constancia (asistidas / clases pasadas que tenía programadas)
+  // Constancia: asistidas / clases ya pasadas que tenía programadas,
+  // en los últimos 12 meses
   int? _asistenciaPct;
 
   // Récord
@@ -108,6 +110,8 @@ class _MiRecorridoPageState extends State<MiRecorridoPage> {
       int pasadasProgramadas = 0;
       int clasesMes = 0;
       int objetivoMes = 0;
+      int pendientesMes = 0;
+      final haceUnAnio = ahora.subtract(const Duration(days: 365));
 
       for (var i = 0; i < meses.length; i++) {
         final mes = meses[i];
@@ -125,6 +129,9 @@ class _MiRecorridoPageState extends State<MiRecorridoPage> {
           if (esMesActual) {
             objetivoMes++;
             if (asistio) clasesMes++;
+            if (!asistio && fecha != null && !fecha.isBefore(ahora)) {
+              pendientesMes++;
+            }
           }
 
           if (asistio) {
@@ -132,8 +139,11 @@ class _MiRecorridoPageState extends State<MiRecorridoPage> {
             if (fecha != null) semanasConClase.add(_lunes(fecha));
           }
 
-          // Para la constancia solo cuentan clases ya pasadas
-          if (fecha != null && fecha.isBefore(ahora)) {
+          // Para la constancia solo cuentan clases ya pasadas de los
+          // últimos 12 meses
+          if (fecha != null &&
+              fecha.isBefore(ahora) &&
+              fecha.isAfter(haceUnAnio)) {
             if (asistio ||
                 estado == 'con_aviso' ||
                 estado == 'sin_aviso' ||
@@ -179,6 +189,7 @@ class _MiRecorridoPageState extends State<MiRecorridoPage> {
       setState(() {
         _clasesMes = clasesMes;
         _objetivoMes = objetivoMes;
+        _pendientesMes = pendientesMes;
         _asistenciaPct = pasadasProgramadas == 0
             ? null
             : ((asistidas * 100) / pasadasProgramadas).round();
@@ -305,23 +316,32 @@ class _MiRecorridoPageState extends State<MiRecorridoPage> {
 
   // ─────────────── Card 1: clases del mes vs objetivo ───────────────
   Widget _cardObjetivo() {
-    final faltan = math.max(0, _objetivoMes - _clasesMes);
     final progreso =
         _objetivoMes == 0 ? 0.0 : (_clasesMes / _objetivoMes).clamp(0.0, 1.0);
+    final mes = _meses[DateTime.now().month - 1].toLowerCase();
+    final faltanHito = _proximoHito - _clasesTotales;
+
+    // Clases del mes que ya pasaron y a las que no vino
+    final perdidas = _objetivoMes - _clasesMes - _pendientesMes;
 
     String titulo;
     String detalle;
     if (_objetivoMes == 0) {
       titulo = '¡Te esperamos!';
-      detalle = 'Todavía no tenés clases programadas este mes.';
-    } else if (faltan == 0) {
-      titulo = '¡Objetivo cumplido!';
-      detalle = 'Completaste todas tus clases del mes.';
-    } else {
+      detalle = 'Todavía no tenés clases programadas en $mes.';
+    } else if (_pendientesMes == 0 && perdidas <= 0) {
+      titulo = '¡Mes completo!';
+      detalle = 'Viniste a todas tus clases de $mes.';
+    } else if (perdidas <= 0) {
       titulo = '¡Vas muy bien!';
-      detalle = faltan == 1
-          ? 'Estás a 1 clase de cumplir tu objetivo.'
-          : 'Estás a $faltan clases de cumplir tu objetivo.';
+      detalle = _pendientesMes == 1
+          ? 'No faltaste a ninguna. Te queda 1 clase este mes.'
+          : 'No faltaste a ninguna. Te quedan $_pendientesMes clases este mes.';
+    } else {
+      titulo = '¡Seguí sumando!';
+      detalle = _pendientesMes == 1
+          ? 'Te queda 1 clase este mes.'
+          : 'Te quedan $_pendientesMes clases este mes.';
     }
 
     return _Card(
@@ -352,9 +372,9 @@ class _MiRecorridoPageState extends State<MiRecorridoPage> {
                         height: 1,
                       ),
                     ),
-                    const Text(
-                      'clases',
-                      style: TextStyle(
+                    Text(
+                      'de $_objetivoMes clases',
+                      style: const TextStyle(
                         fontFamily: 'Georgia',
                         fontWeight: FontWeight.w600,
                         fontSize: 13,
@@ -362,7 +382,7 @@ class _MiRecorridoPageState extends State<MiRecorridoPage> {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      'de $_objetivoMes objetivo',
+                      'en $mes',
                       style: const TextStyle(
                         fontFamily: 'Georgia',
                         fontSize: 10,
@@ -423,7 +443,7 @@ class _MiRecorridoPageState extends State<MiRecorridoPage> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             const Text(
-                              'PRÓXIMO OBJETIVO',
+                              'PRÓXIMA META',
                               style: TextStyle(
                                 fontFamily: 'Georgia',
                                 fontSize: 9,
@@ -433,11 +453,21 @@ class _MiRecorridoPageState extends State<MiRecorridoPage> {
                               ),
                             ),
                             Text(
-                              '$_proximoHito clases',
+                              '$_proximoHito clases en total',
                               style: const TextStyle(
                                 fontFamily: 'Georgia',
-                                fontSize: 18,
+                                fontSize: 16,
                                 fontWeight: FontWeight.w700,
+                                color: _kVioletaOscuro,
+                              ),
+                            ),
+                            Text(
+                              faltanHito == 1
+                                  ? 'Te falta 1 clase'
+                                  : 'Te faltan $faltanHito clases',
+                              style: const TextStyle(
+                                fontFamily: 'Georgia',
+                                fontSize: 11,
                                 color: _kVioletaOscuro,
                               ),
                             ),
@@ -481,7 +511,15 @@ class _MiRecorridoPageState extends State<MiRecorridoPage> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const _Etiqueta('TU CONSTANCIA'),
-          const SizedBox(height: 12),
+          const Text(
+            'Asistencia de los últimos 12 meses',
+            style: TextStyle(
+              fontFamily: 'Georgia',
+              fontSize: 10,
+              color: Colors.black54,
+            ),
+          ),
+          const SizedBox(height: 10),
           Center(
             child: SizedBox(
               width: 104,
@@ -581,7 +619,7 @@ class _MiRecorridoPageState extends State<MiRecorridoPage> {
           _FilaRecord(
             icon: Icons.local_fire_department,
             iconColor: Colors.deepOrange,
-            titulo: 'Racha actual',
+            titulo: 'Semanas seguidas viniendo',
             valor: _rachaSemanas == 1 ? '1 semana' : '$_rachaSemanas semanas',
           ),
         ],
@@ -611,10 +649,10 @@ class _MiRecorridoPageState extends State<MiRecorridoPage> {
             child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const _Etiqueta('TU RITMO', color: _kVioletaOscuro),
+              const _Etiqueta('ÚLTIMAS 5 SEMANAS', color: _kVioletaOscuro),
               const SizedBox(height: 2),
               Text(
-                _rachaSemanas == 1 ? '1 semana' : '$_rachaSemanas semanas',
+                'Viniste ${_ultimasSemanas.where((x) => x).length} de 5',
                 style: const TextStyle(
                   fontFamily: 'Georgia',
                   fontWeight: FontWeight.w700,
@@ -622,10 +660,10 @@ class _MiRecorridoPageState extends State<MiRecorridoPage> {
                 ),
               ),
               const Text(
-                'de racha activa',
+                '✓ = viniste al menos a 1 clase esa semana',
                 style: TextStyle(
                   fontFamily: 'Georgia',
-                  fontSize: 11,
+                  fontSize: 10,
                   color: Colors.black54,
                 ),
               ),
@@ -654,11 +692,11 @@ class _MiRecorridoPageState extends State<MiRecorridoPage> {
                     .toList(),
               ),
               const SizedBox(height: 6),
-              Text(
-                _rachaSemanas > 0 ? '¡Seguís sumando!' : '¡Volvé a sumar!',
-                style: const TextStyle(
+              const Text(
+                'antes  →  esta semana',
+                style: TextStyle(
                   fontFamily: 'Georgia',
-                  fontSize: 11,
+                  fontSize: 10,
                   color: Colors.black54,
                 ),
               ),

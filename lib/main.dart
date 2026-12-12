@@ -672,15 +672,6 @@ class _HomeHeader extends StatelessWidget {
             },
           ),
         ),
-        ClipRRect(
-          borderRadius: BorderRadius.circular(16),
-          child: Image.asset(
-            'assets/logo.jpeg',
-            width: 38,
-            height: 38,
-            fit: BoxFit.cover,
-          ),
-        ),
         IconButton(
           onPressed: onNotificaciones,
           icon: const Icon(Icons.notifications_none_rounded),
@@ -694,8 +685,11 @@ class _HomeHeader extends StatelessWidget {
       ],
         ),
         const SizedBox(height: 4),
-        // Ilustración de la cama de Pilates (reformer) en el encabezado.
-        Image.asset('assets/reformer.png', height: 90, fit: BoxFit.contain),
+        // Logo de Etnya en el encabezado (donde antes estaba la cama).
+        ClipRRect(
+          borderRadius: BorderRadius.circular(16),
+          child: Image.asset('assets/logo.jpeg', height: 90, fit: BoxFit.contain),
+        ),
       ],
     );
   }
@@ -804,6 +798,8 @@ class _PerfilCard extends StatelessWidget {
                         children: [
                           Text(
                             nombreCompleto.isEmpty ? '—' : nombreCompleto,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
                               fontFamily: 'Georgia',
                               fontWeight: FontWeight.w700,
@@ -827,6 +823,15 @@ class _PerfilCard extends StatelessWidget {
                           ),
                         ],
                       ),
+                    ),
+                    // Cama de Pilates (reformer) grande, ocupando el espacio
+                    // libre a la derecha del nombre y apellido.
+                    const SizedBox(width: 6),
+                    Image.asset(
+                      'assets/reformer.png',
+                      width: 130,
+                      height: 80,
+                      fit: BoxFit.contain,
                     ),
                   ],
                 ),
