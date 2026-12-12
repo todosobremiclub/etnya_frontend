@@ -210,7 +210,10 @@ class Api {
         : Uri.parse(
             '$_base/noticias/para-app?sede=${Uri.encodeQueryComponent(sede)}');
     print('📰 Cargando novedades para sede: ${sede.isEmpty ? "todas" : sede}');
-    final res = await http.get(uri); // sin headers/token
+    // Con el token de la socia el backend filtra por su sede real y le
+    // muestra también las noticias de "falta de pago" si le corresponden.
+    final t = await token;
+    final res = await http.get(uri, headers: _headers(t));
     if (res.statusCode == 200) {
       final data = jsonDecode(res.body);
       return (data is List) ? data : <dynamic>[];

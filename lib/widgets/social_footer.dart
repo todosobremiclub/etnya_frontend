@@ -26,8 +26,13 @@ class SocialFooter extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Sumamos el inset inferior del sistema (barra/gestos de navegación)
+    // al padding fijo, para que los íconos nunca queden tapados por el
+    // "cajón" de navegación del teléfono (esto pasa sobre todo en
+    // dispositivos con navegación por botones o edge-to-edge).
+    final bottomSafe = MediaQuery.of(context).padding.bottom;
     return Padding(
-      padding: const EdgeInsets.only(bottom: 18, top: 18),
+      padding: EdgeInsets.only(bottom: 18 + bottomSafe, top: 18),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [

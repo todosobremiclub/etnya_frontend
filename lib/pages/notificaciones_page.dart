@@ -1,6 +1,4 @@
-import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
 import 'package:firebase_messaging/firebase_messaging.dart';
 import '../api/api.dart';
 
@@ -16,7 +14,6 @@ class _NotificacionesPageState extends State<NotificacionesPage> {
   bool _cargando = true;
   String _nombre = '';
 
-  static const String _baseUrl = 'https://etnya.onrender.com';
 
   @override
   void initState() {
@@ -53,16 +50,17 @@ class _NotificacionesPageState extends State<NotificacionesPage> {
   /// 🔹 Obtener notificaciones guardadas en el backend
   Future<void> _cargarNotificaciones() async {
     try {
-      final res = await http.get(Uri.parse('$_baseUrl/notificaciones'));
-      if (res.statusCode == 200) {
-        final data = List<Map<String, dynamic>>.from(jsonDecode(res.body));
-        setState(() {
-          _notificaciones = data;
-          _cargando = false;
-        });
-      } else {
-        throw Exception('Error ${res.statusCode}');
-      }
+      // Solo las notificaciones que le corresponden a esta socia
+      // (todas, su sede, y falta de pago si está en mora).
+      final lista = await Api.getNotificaciones();
+      final data = lista
+          .map((e) => Map<String, dynamic>.from(e as Map))
+          .toList();
+      if (!mounted) return;
+      setState(() {
+        _notificaciones = data;
+        _cargando = false;
+      });
     } catch (e) {
       print('❌ Error al obtener notificaciones: $e');
       setState(() => _cargando = false);
