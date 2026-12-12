@@ -29,8 +29,8 @@ android {
         applicationId = "com.etnya.pilates"
         minSdk = flutter.minSdkVersion
         targetSdk = 36
-        versionCode = 33
-        versionName = "1.0.3"
+        versionCode = 34
+        versionName = "1.0.4"
     }
 
     compileOptions {

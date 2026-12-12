@@ -1,5 +1,6 @@
 // lib/api/api.dart
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -59,6 +60,17 @@ class Api {
     return resta.isNegative ? Duration.zero : resta;
   }
 
+  /// Se pone en true cuando el servidor rechaza el token (401): la sesión
+  /// venció o la clave cambió. main.dart escucha esto y vuelve al login.
+  static final ValueNotifier<bool> sesionExpirada = ValueNotifier(false);
+
+  static Future<void> _revisar401(http.Response res) async {
+    if (res.statusCode == 401) {
+      await logout();
+      sesionExpirada.value = true;
+    }
+  }
+
   static Future<void> logout() async {
     final sp = await SharedPreferences.getInstance();
     await sp.remove(_kToken);
@@ -103,6 +115,7 @@ class Api {
       Uri.parse('$_base/app/perfil'),
       headers: _headers(t),
     );
+    await _revisar401(res);
     if (res.statusCode == 200) {
       return jsonDecode(res.body) as Map<String, dynamic>;
     }
@@ -116,6 +129,7 @@ class Api {
       Uri.parse('$_base/app/pagos'),
       headers: _headers(t),
     );
+    await _revisar401(res);
     if (res.statusCode == 200) {
       final data = jsonDecode(res.body);
       return (data is List) ? data : <dynamic>[];
@@ -136,6 +150,7 @@ class Api {
     final t = await token;
     final url = Uri.parse('$_base/app/clases?mes=$ym');
     final res = await http.get(url, headers: _headers(t));
+    await _revisar401(res);
     if (res.statusCode == 200) {
       return jsonDecode(res.body) as Map<String, dynamic>;
     }
@@ -152,6 +167,7 @@ class Api {
         if (comentario != null && comentario.isNotEmpty) 'comentario': comentario,
       }),
     );
+    await _revisar401(res);
     if (res.statusCode != 200) {
       String msg = 'Error al avisar (${res.statusCode})';
       try {
@@ -169,6 +185,7 @@ class Api {
       Uri.parse('$_base/app/terminos/aceptar'),
       headers: _headers(t),
     );
+    await _revisar401(res);
     if (res.statusCode != 200) {
       throw Exception('Error al aceptar términos (${res.statusCode})');
     }
@@ -181,6 +198,7 @@ class Api {
       Uri.parse('$_base/app/recorrido'),
       headers: _headers(t),
     );
+    await _revisar401(res);
     if (res.statusCode == 200) {
       return jsonDecode(res.body) as Map<String, dynamic>;
     }
@@ -196,9 +214,20 @@ class Api {
       headers: _headers(t),
       body: jsonEncode({'token': fcmToken}),
     );
+    await _revisar401(res);
     if (res.statusCode != 200) {
       print('⚠️ No se pudo guardar el token FCM (${res.statusCode})');
     }
+  }
+
+  /// Al cerrar sesión: el servidor deja de mandar avisos a este celular.
+  /// Si falla (sin conexión), se sigue igual con el cierre de sesión.
+  static Future<void> desvincularDispositivo() async {
+    try {
+      final t = await token;
+      if (t == null || t.isEmpty) return;
+      await http.delete(Uri.parse('$_base/app/fcm-token'), headers: _headers(t));
+    } catch (_) {}
   }
 
   // ======== NOVEDADES (NOTICIAS) ========
@@ -214,6 +243,7 @@ class Api {
     // muestra también las noticias de "falta de pago" si le corresponden.
     final t = await token;
     final res = await http.get(uri, headers: _headers(t));
+    await _revisar401(res);
     if (res.statusCode == 200) {
       final data = jsonDecode(res.body);
       return (data is List) ? data : <dynamic>[];
@@ -236,20 +266,11 @@ class Api {
       Uri.parse('$_base/app/notificaciones'),
       headers: _headers(t),
     );
+    await _revisar401(res);
     if (res.statusCode == 200) {
       return jsonDecode(res.body) as List<dynamic>;
     }
     throw Exception('Error notificaciones (${res.statusCode})');
-  }
-
-  // ======== PAGOS ========
-  static Future<List<dynamic>> getPagos() async {
-    final res = await http.get(Uri.parse('$_base/pagos'));
-    if (res.statusCode == 200) {
-      final data = jsonDecode(res.body);
-      return (data is List) ? data : <dynamic>[];
-    }
-    throw Exception('Error pagos (${res.statusCode})');
   }
 
   // ======== FERIADOS ========

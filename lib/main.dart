@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show kIsWeb, kDebugMode;
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:image_picker/image_picker.dart';
@@ -93,6 +93,10 @@ class _GateState extends State<Gate> with WidgetsBindingObserver {
   // el dispositivo, así queda registrado quién aceptó).
   bool? _acceptedTerms;
 
+  // No se pudo consultar si aceptó los términos (sin conexión, servidor
+  // caído): se muestra "Reintentar" en vez de dejar pasar sin aceptar.
+  bool _errorTerminos = false;
+
   // Future de la tarjeta "Próxima clase" (se crea una sola vez al entrar al Home)
   Future<Map<String, dynamic>?>? _proximaClaseFuture;
 
@@ -109,6 +113,8 @@ class _GateState extends State<Gate> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    // El servidor rechazó el token (401): volver al login.
+    Api.sesionExpirada.addListener(_onSesionExpirada);
     if (!kIsWeb) {
       _setupFCM();
     }
@@ -129,6 +135,7 @@ class _GateState extends State<Gate> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    Api.sesionExpirada.removeListener(_onSesionExpirada);
     _timerSesion?.cancel();
     super.dispose();
   }
@@ -148,6 +155,13 @@ class _GateState extends State<Gate> with WidgetsBindingObserver {
     final resta = await Api.tiempoRestanteSesion();
     if (!mounted) return;
     _timerSesion = Timer(resta, _verificarSesion);
+  }
+
+  void _onSesionExpirada() {
+    if (!Api.sesionExpirada.value) return;
+    Api.sesionExpirada.value = false;
+    if (_token == null) return; // ya estamos en el login
+    _verificarSesion();
   }
 
   /// Si la sesión ya venció, vuelve al login (cerrando cualquier pantalla
@@ -257,8 +271,12 @@ class _GateState extends State<Gate> with WidgetsBindingObserver {
     );
     print('🔔 Permiso notificaciones: ${settings.authorizationStatus}');
     final token = await messaging.getToken();
-    print('🎯 FCM token: $token');
-    await messaging.subscribeToTopic('general');
+    if (kDebugMode) print('🎯 FCM token: $token');
+    // Solo con sesión iniciada se reciben los avisos generales; al cerrar
+    // sesión el celular se desuscribe.
+    if (await Api.token != null) {
+      await messaging.subscribeToTopic('general');
+    }
 
     // Guardamos el token en el backend para poder mandarle a esta socia
     // el recordatorio 1 hora antes de cada clase. Si todavía no inició
@@ -294,16 +312,19 @@ class _GateState extends State<Gate> with WidgetsBindingObserver {
   /// y para que el backend pueda hacerlo vencer al año.
   Future<void> _checkTerminos() async {
     if (!mounted) return;
-    setState(() => _acceptedTerms = null);
+    setState(() {
+      _acceptedTerms = null;
+      _errorTerminos = false;
+    });
     try {
       final perfil = await Api.getPerfil();
       if (!mounted) return;
       setState(() => _acceptedTerms = perfil['terminos_aceptados'] == true);
     } catch (e) {
-      // Si falla la consulta (sin conexión, backend caído, etc.) no
-      // bloqueamos el acceso a la app por eso.
+      // Antes se daban por aceptados ante cualquier error; ahora se pide
+      // reintentar, así queda registro real de la aceptación.
       if (!mounted) return;
-      setState(() => _acceptedTerms = true);
+      setState(() => _errorTerminos = true);
     }
   }
 
@@ -311,14 +332,31 @@ class _GateState extends State<Gate> with WidgetsBindingObserver {
     try {
       await Api.aceptarTerminos();
     } catch (_) {
-      // si falla el guardado remoto, igual dejamos pasar: no tiene sentido
-      // trabar a la socia por un error de red al aceptar los términos.
+      // Si no se pudo guardar, no se deja pasar: la aceptación tiene que
+      // quedar registrada en el servidor.
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('No pudimos guardar tu aceptación. Revisá tu conexión y probá de nuevo.')),
+      );
+      return;
     }
     if (!mounted) return;
     setState(() => _acceptedTerms = true);
   }
 
+  /// Al cerrar sesión, el celular deja de recibir los avisos de esta socia.
+  Future<void> _desvincularDispositivo() async {
+    await Api.desvincularDispositivo();
+    if (!kIsWeb) {
+      try {
+        await FirebaseMessaging.instance.unsubscribeFromTopic('general');
+        await FirebaseMessaging.instance.deleteToken();
+      } catch (_) {}
+    }
+  }
+
   Future<void> _onRejectTerms() async {
+    await _desvincularDispositivo();
     await Api.logout();
     if (!mounted) return;
     setState(() {
@@ -329,6 +367,7 @@ class _GateState extends State<Gate> with WidgetsBindingObserver {
 
   void _onLogout() async {
     _timerSesion?.cancel();
+    await _desvincularDispositivo();
     await Api.logout();
     if (mounted) setState(() => _token = null);
   }
@@ -475,12 +514,47 @@ class _GateState extends State<Gate> with WidgetsBindingObserver {
             FirebaseMessaging.instance.getToken().then((t) {
               if (t != null) Api.saveFcmToken(t);
             });
+            FirebaseMessaging.instance.subscribeToTopic('general');
           }
         },
       );
     }
 
-    // 3) Logueado, consultando al backend si ya aceptó los términos
+    // 3) No se pudo consultar si aceptó los términos: reintentar
+    if (_errorTerminos) {
+      return Scaffold(
+        body: SafeArea(
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(32),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.wifi_off_rounded, size: 48, color: Colors.black45),
+                  const SizedBox(height: 16),
+                  const Text(
+                    'No pudimos conectarnos con Etnya.\nRevisá tu conexión e intentá de nuevo.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontFamily: 'Georgia', fontSize: 16),
+                  ),
+                  const SizedBox(height: 20),
+                  ElevatedButton(
+                    onPressed: _checkTerminos,
+                    child: const Text('Reintentar'),
+                  ),
+                  TextButton(
+                    onPressed: _onLogout,
+                    child: const Text('Cerrar sesión'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    // 3b) Logueado, consultando al backend si ya aceptó los términos
     if (_acceptedTerms == null) {
       return const Scaffold(
         body: Center(child: CircularProgressIndicator()),

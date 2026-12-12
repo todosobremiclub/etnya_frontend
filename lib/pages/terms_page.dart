@@ -85,7 +85,7 @@ class _TermsPageState extends State<TermsPage> {
                 child: const Text(
                   'PAUTAS ETNYA PILATES\n\n'
                   '•  Para recuperar una clase, es necesario avisar la '
-                  'inasistencia con un mínimo de 2 horas de anticipación.\n\n'
+                  'inasistencia con un mínimo de 24 horas de anticipación.\n\n'
                   '•  La cantidad de recuperaciones disponibles por mes '
                   'dependerá de la frecuencia semanal del plan.\n\n'
                   '•  Las recuperaciones estarán sujetas a disponibilidad de '
