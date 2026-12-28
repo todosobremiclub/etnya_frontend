@@ -8,6 +8,7 @@ class Api {
   static const _base = 'https://etnya.onrender.com';
   static const _kToken = 'jwt';
   static const _kSede = 'sede';
+  static const _kSocia = 'socia_numero'; // número de la socia logueada
   static const _kLoginAt = 'login_at'; // momento del login (ms desde epoch)
 
   /// Duración máxima de la sesión en la app: pasado este tiempo desde el
@@ -71,10 +72,21 @@ class Api {
     }
   }
 
+  /// Identifica a la socia logueada en este celular (sede + número), para
+  /// guardar cosas locales por socia, como la foto de perfil.
+  static Future<String> claveSocia() async {
+    final sp = await SharedPreferences.getInstance();
+    final sede = sp.getString(_kSede) ?? '';
+    final numero = sp.getString(_kSocia) ?? '';
+    final clave = '$sede-$numero'.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '');
+    return clave.isEmpty || clave == '-' ? 'sin_socia' : clave;
+  }
+
   static Future<void> logout() async {
     final sp = await SharedPreferences.getInstance();
     await sp.remove(_kToken);
     await sp.remove(_kSede);
+    await sp.remove(_kSocia);
     await sp.remove(_kLoginAt);
   }
 
@@ -93,6 +105,8 @@ class Api {
       final token = j['token'] ?? '';
       if (token.isEmpty) throw Exception('Token vacío');
       await _saveToken(token);
+      final spSocia = await SharedPreferences.getInstance();
+      await spSocia.setString(_kSocia, numero.trim());
 
       // guardar la sede del socio si viene en la respuesta
       if (j['socio'] != null && j['socio']['sede'] != null) {

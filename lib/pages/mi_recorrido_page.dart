@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import '../theme/texto.dart';
 import '../api/api.dart';
 import '../widgets/social_footer.dart';
 
@@ -258,8 +259,6 @@ class _MiRecorridoPageState extends State<MiRecorridoPage> {
                               ),
                               const SizedBox(height: 12),
                               _cardRitmo(),
-                              const SizedBox(height: 12),
-                              _cardBienestar(),
                             ],
                           ),
                         ),
@@ -605,6 +604,7 @@ class _MiRecorridoPageState extends State<MiRecorridoPage> {
             icon: Icons.calendar_month_outlined,
             titulo: 'Empezaste',
             valor: empezaste,
+            esFecha: true,
           ),
           _FilaRecord(
             icon: Icons.bar_chart_rounded,
@@ -707,44 +707,6 @@ class _MiRecorridoPageState extends State<MiRecorridoPage> {
     );
   }
 
-  // ─────────────── Card 5: mi bienestar ───────────────
-  Widget _cardBienestar() {
-    return _Card(
-      color: _kLilaSuave,
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-      child: Row(
-        children: [
-          Container(
-            width: 46,
-            height: 46,
-            decoration: const BoxDecoration(
-              color: Colors.white,
-              shape: BoxShape.circle,
-            ),
-            child: const Icon(Icons.spa_outlined, color: _kVioletaOscuro),
-          ),
-          const SizedBox(width: 12),
-          const Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _Etiqueta('MI BIENESTAR', color: _kVioletaOscuro),
-                SizedBox(height: 2),
-                Text(
-                  'Pilates es mi momento para mí 💜',
-                  style: TextStyle(
-                    fontFamily: 'Georgia',
-                    fontSize: 13,
-                    color: Colors.black87,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
 }
 
 // ───────────────────────── Widgets auxiliares ─────────────────────────
@@ -805,11 +767,13 @@ class _FilaRecord extends StatelessWidget {
   final Color iconColor;
   final String titulo;
   final String valor;
+  final bool esFecha;
 
   const _FilaRecord({
     required this.icon,
     required this.titulo,
     required this.valor,
+    this.esFecha = false,
     this.iconColor = _kVioletaOscuro,
   });
 
@@ -843,6 +807,7 @@ class _FilaRecord extends StatelessWidget {
                 ),
                 Text(
                   valor,
+                  textScaler: esFecha ? escalaFechas(context) : null,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(

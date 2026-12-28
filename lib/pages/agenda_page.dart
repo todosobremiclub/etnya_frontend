@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../theme/texto.dart';
 import '../api/api.dart';
 import '../widgets/social_footer.dart';
 
@@ -391,7 +392,7 @@ class _AgendaPageState extends State<AgendaPage> {
                 ),
                 Expanded(
                   child: Text(
-                    "Hola $_nombre!",
+                    "Mis clases",
                     style: const TextStyle(
                       fontSize: 22,
                       fontWeight: FontWeight.w600,
@@ -459,6 +460,7 @@ class _AgendaPageState extends State<AgendaPage> {
                             const SizedBox(width: 6),
                             Text(
                               _mesLabel(),
+                              textScaler: escalaFechas(context),
                               textAlign: TextAlign.center,
                               style: const TextStyle(
                                 fontSize: 16,
@@ -517,7 +519,7 @@ class _AgendaPageState extends State<AgendaPage> {
                     const SizedBox(height: 16),
                     const _SectionLabel(
                       text: 'Clases anteriores',
-                      icon: Icons.bar_chart,
+                      icon: Icons.history,
                       color: Color(0xFF9D84D0),
                     ),
                     const SizedBox(height: 10),
@@ -696,7 +698,7 @@ class _SedeLinea extends StatelessWidget {
   }
 }
 
-/// Chip de estado (Confirmada / Reprogramando).
+/// Chip de estado (Confirmada / Reprogramada).
 class _EstadoChip extends StatelessWidget {
   final String texto;
   final IconData icon;
@@ -810,6 +812,7 @@ class _ProximaClaseDestacada extends StatelessWidget {
                         ),
                         child: Text(
                           weekdayLargo.toUpperCase(),
+                          textScaler: escalaFechas(context),
                           style: const TextStyle(
                             fontFamily: 'Georgia',
                             fontWeight: FontWeight.w700,
@@ -821,6 +824,7 @@ class _ProximaClaseDestacada extends StatelessWidget {
                       const SizedBox(height: 4),
                       Text(
                         '${dt.day}/${dt.month}',
+                        textScaler: escalaFechas(context),
                         style: const TextStyle(
                           fontFamily: 'Georgia',
                           fontWeight: FontWeight.w700,
@@ -835,6 +839,7 @@ class _ProximaClaseDestacada extends StatelessWidget {
                           const SizedBox(width: 4),
                           Text(
                             '${_hhmm(dt)} hs',
+                            textScaler: escalaFechas(context),
                             style: const TextStyle(
                               fontFamily: 'Georgia',
                               fontSize: 13,
@@ -861,7 +866,7 @@ class _ProximaClaseDestacada extends StatelessWidget {
                       const SizedBox(height: 10),
                       avisada
                           ? const _EstadoChip(
-                              texto: 'Reprogramando',
+                              texto: 'Reprogramada',
                               icon: Icons.event_repeat,
                               color: Color(0xFFE0A83B),
                             )
@@ -937,7 +942,7 @@ class _ClaseFila extends StatelessWidget {
       case 'con_aviso':
         return esFutura
             ? (
-                label: 'Reprogramando',
+                label: 'Reprogramada',
                 color: const Color(0xFFE0A83B),
                 icon: Icons.event_repeat,
               )
@@ -998,6 +1003,7 @@ class _ClaseFila extends StatelessWidget {
                     ),
                     child: Text(
                       weekdayShort.toUpperCase(),
+                      textScaler: escalaFechas(context),
                       style: const TextStyle(
                         fontFamily: 'Georgia',
                         fontWeight: FontWeight.w700,
@@ -1009,6 +1015,7 @@ class _ClaseFila extends StatelessWidget {
                   const SizedBox(height: 3),
                   Text(
                     '${dt.day}/${dt.month}',
+                    textScaler: escalaFechas(context),
                     style: const TextStyle(
                       fontFamily: 'Georgia',
                       fontWeight: FontWeight.w700,
@@ -1037,6 +1044,7 @@ class _ClaseFila extends StatelessWidget {
                       const SizedBox(width: 4),
                       Text(
                         '${_hhmm(dt)} hs',
+                        textScaler: escalaFechas(context),
                         style: const TextStyle(
                           fontFamily: 'Georgia',
                           fontSize: 11,
@@ -1239,12 +1247,12 @@ class _SectionLabel extends StatelessWidget {
         const SizedBox(width: 10),
         Text(
           text.toUpperCase(),
-          style: TextStyle(
+          style: const TextStyle(
             fontFamily: 'Georgia',
             fontWeight: FontWeight.w700,
             fontSize: 13,
             letterSpacing: 0.4,
-            color: color,
+            color: Colors.black87,
           ),
         ),
       ],

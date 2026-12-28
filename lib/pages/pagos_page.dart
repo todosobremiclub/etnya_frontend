@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../theme/texto.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../api/api.dart';
 import '../widgets/social_footer.dart';
@@ -174,12 +175,22 @@ class _PagosPageState extends State<PagosPage> {
   /// Primer año que se puede consultar: el de ingreso de la socia (o el
   /// del pago más viejo, si no hay fecha de ingreso).
   int get _primerAnio {
+    // Con fecha de ingreso no se puede ir a años en que no estaba en Etnya.
+    if (_fechaIngreso != null) return _fechaIngreso!.year;
     final anios = <int>[
       if (_fechaIngreso != null) _fechaIngreso!.year,
       ..._mesesPagadosPorAnio.keys,
     ];
     if (anios.isEmpty) return DateTime.now().year;
     return anios.reduce((a, b) => a < b ? a : b);
+  }
+
+  /// Primer mes que se muestra en la grilla del año elegido: en el año de
+  /// ingreso, el mes de ingreso; en los demás, enero.
+  int get _primerMesVisible {
+    final ingreso = _fechaIngreso;
+    if (ingreso != null && _anio == ingreso.year) return ingreso.month;
+    return 1;
   }
 
   /// true si ese mes es anterior al mes de ingreso de la socia.
@@ -311,6 +322,7 @@ class _PagosPageState extends State<PagosPage> {
                                 const SizedBox(height: 2),
                                 Text(
                                   'Próximo vencimiento: ${_fechaCorta(_proximoVencimiento)}',
+                                  textScaler: escalaFechas(context),
                                   style: const TextStyle(
                                     fontSize: 11,
                                     color: Colors.black54,
@@ -360,6 +372,7 @@ class _PagosPageState extends State<PagosPage> {
                         padding: const EdgeInsets.symmetric(horizontal: 8),
                         child: Text(
                           '$_anio',
+                          textScaler: escalaFechas(context),
                           style: const TextStyle(
                             fontFamily: 'Georgia',
                             fontSize: 16,
@@ -377,18 +390,19 @@ class _PagosPageState extends State<PagosPage> {
 
                   const SizedBox(height: 10),
 
-                  // Grilla de 12 meses
+                  // Grilla de meses (sin los anteriores al ingreso de la socia)
                   GridView.builder(
                     shrinkWrap: true,
                     physics: const NeverScrollableScrollPhysics(),
-                    itemCount: 12,
+                    itemCount: 12 - _primerMesVisible + 1,
                     gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                       crossAxisCount: 3,
                       mainAxisSpacing: 8,
                       crossAxisSpacing: 8,
                       childAspectRatio: 1.5,
                     ),
-                    itemBuilder: (_, index) {
+                    itemBuilder: (_, i) {
+                      final index = i + _primerMesVisible - 1;
                       final label = _mesLabels[index];
                       final mesNumero = index + 1;
                       final pagado = mesesPagados.contains(mesNumero);
@@ -422,35 +436,6 @@ class _PagosPageState extends State<PagosPage> {
                         onTap: pagado ? () => _mostrarCupon(mesNumero) : null,
                       );
                     },
-                  ),
-
-                  const SizedBox(height: 10),
-
-                  // Leyenda
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(30),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withOpacity(0.04),
-                          blurRadius: 6,
-                          offset: const Offset(0, 2),
-                        ),
-                      ],
-                    ),
-                    child: const Wrap(
-                      alignment: WrapAlignment.spaceEvenly,
-                      spacing: 12,
-                      runSpacing: 6,
-                      children: [
-                        _LeyendaItem(tipo: _LeyendaTipo.pagado, texto: 'Pagado'),
-                        _LeyendaItem(tipo: _LeyendaTipo.enCurso, texto: 'Mes en curso'),
-                        _LeyendaItem(tipo: _LeyendaTipo.pendiente, texto: 'Pendiente'),
-                        _LeyendaItem(tipo: _LeyendaTipo.antesDeIngreso, texto: 'Antes del ingreso'),
-                      ],
-                    ),
                   ),
 
                   const SizedBox(height: 10),
@@ -504,59 +489,6 @@ class _PagosPageState extends State<PagosPage> {
 
 // ================== LEYENDA ==================
 
-enum _LeyendaTipo { pagado, enCurso, pendiente, antesDeIngreso }
-
-class _LeyendaItem extends StatelessWidget {
-  final _LeyendaTipo tipo;
-  final String texto;
-
-  const _LeyendaItem({required this.tipo, required this.texto});
-
-  @override
-  Widget build(BuildContext context) {
-    Widget indicador;
-    switch (tipo) {
-      case _LeyendaTipo.pagado:
-        indicador = SizedBox(
-          width: 12,
-          height: 12,
-          child: CustomPaint(painter: _DiagonalLinePainter(color: const Color(0xFF7A5AA4))),
-        );
-        break;
-      case _LeyendaTipo.enCurso:
-        indicador = Container(
-          width: 10,
-          height: 10,
-          decoration: const BoxDecoration(color: Color(0xFF3E9C6B), shape: BoxShape.circle),
-        );
-        break;
-      case _LeyendaTipo.antesDeIngreso:
-        indicador = Container(
-          width: 10,
-          height: 10,
-          decoration: const BoxDecoration(color: Color(0xFFD5D5D5), shape: BoxShape.circle),
-        );
-        break;
-      case _LeyendaTipo.pendiente:
-        indicador = Container(
-          width: 10,
-          height: 10,
-          decoration: const BoxDecoration(color: Color(0xFFD6D3EC), shape: BoxShape.circle),
-        );
-        break;
-    }
-
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        indicador,
-        const SizedBox(width: 5),
-        Text(texto, style: const TextStyle(fontSize: 10.5, color: Colors.black87)),
-      ],
-    );
-  }
-}
-
 // ================== WIDGET TARJETA DE MES ==================
 
 enum _EstadoMes { antesDeIngreso, pagado, enCurso, pendiente, futuro }
@@ -578,137 +510,98 @@ class _MesCard extends StatelessWidget {
     this.onTap,
   });
 
-  // Paleta de colores pastel por mes (12 valores, fila por fila)
-  static const List<Color> _bgColors = <Color>[
-    // Fila 1: ENE, FEB, MAR
-    Color(0xFFEAE0F7),
-    Color(0xFFEAE0F7),
-    Color(0xFFEAE0F7),
-
-    // Fila 2: ABR, MAY, JUN
-    Color(0xFFF7E0F2),
-    Color(0xFFF7E0F2),
-    Color(0xFFF7E0F2),
-
-    // Fila 3: JUL, AGO, SEP
-    Color(0xFFE0F7EA),
-    Color(0xFFE0F7EA),
-    Color(0xFFE0F7EA),
-
-    // Fila 4: OCT, NOV, DIC
-    Color(0xFFE7EAF7),
-    Color(0xFFE7EAF7),
-    Color(0xFFE7EAF7),
-  ];
-
-  static const violeta = Color(0xFF7A5AA4); // violeta de texto y línea
-  static const azulPendiente = Color(0xFF465177);
-  static const verdeEnCurso = Color(0xFF3E9C6B);
-  static const gris = Color(0xFF9E9E9E);
+  // Todos los meses con el mismo fondo verde suave; el estado se marca
+  // con el borde: verde = pagado, rojo = falta de pago.
+  static const fondo = Color(0xFFE0F7EA);
+  static const verde = Color(0xFF3E9C6B);
+  static const rojo = Color(0xFFD9534F);
+  static const textoMes = Color(0xFF465177);
 
   @override
   Widget build(BuildContext context) {
-    Color bgColor = _bgColors[index.clamp(0, _bgColors.length - 1)];
-    Color colorTexto = azulPendiente;
+    Color bgColor = fondo;
+    Color colorTexto = textoMes;
     Color colorSub = Colors.black54;
+    Color? borde;
     String subtitulo = '';
 
     switch (estado) {
       case _EstadoMes.antesDeIngreso:
-        bgColor = const Color(0xFFEDEDED);
-        colorTexto = gris;
-        colorSub = gris;
-        subtitulo = 'Sin actividad';
+        // No se muestran (la grilla arranca en el mes de ingreso).
+        bgColor = fondo.withOpacity(0.4);
+        colorTexto = textoMes.withOpacity(0.4);
+        colorSub = Colors.black26;
         break;
       case _EstadoMes.pagado:
-        colorTexto = violeta;
+        borde = verde;
+        colorSub = verde;
         subtitulo = 'Pagado';
         break;
       case _EstadoMes.enCurso:
-        // Mes en curso sin pagar: bien destacado.
-        bgColor = verdeEnCurso;
-        colorTexto = Colors.white;
-        colorSub = Colors.white;
+        // Mes en curso sin pagar: falta de pago, borde rojo.
+        borde = rojo;
+        colorSub = rojo;
         subtitulo = 'A pagar';
         break;
       case _EstadoMes.pendiente:
-        subtitulo = 'Pendiente';
+        borde = rojo;
+        colorSub = rojo;
+        subtitulo = 'Sin pago';
         break;
       case _EstadoMes.futuro:
-        bgColor = bgColor.withOpacity(0.5);
-        colorTexto = azulPendiente.withOpacity(0.6);
+        bgColor = fondo.withOpacity(0.5);
+        colorTexto = textoMes.withOpacity(0.55);
         colorSub = Colors.black38;
         subtitulo = '—';
         break;
     }
 
-    final enCursoSinPagar = estado == _EstadoMes.enCurso;
-
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(14),
-      child: Stack(
-        children: [
-          Container(
-            decoration: BoxDecoration(
-              color: bgColor,
-              borderRadius: BorderRadius.circular(14),
-              // El mes en curso siempre lleva borde verde (aunque ya esté
-              // pagado) para ubicarlo de un vistazo.
-              border: esMesEnCurso
-                  ? Border.all(color: verdeEnCurso, width: 2.5)
-                  : null,
-              boxShadow: enCursoSinPagar
-                  ? [
-                      BoxShadow(
-                        color: verdeEnCurso.withOpacity(0.35),
-                        blurRadius: 8,
-                        offset: const Offset(0, 3),
-                      ),
-                    ]
-                  : null,
-            ),
-            alignment: Alignment.center,
-            padding: const EdgeInsets.symmetric(vertical: 4),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: enCursoSinPagar ? 16 : 14,
-                    fontWeight: FontWeight.w800,
-                    color: colorTexto,
-                    letterSpacing: 1,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  subtitulo,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: enCursoSinPagar ? 11 : 9,
-                    fontWeight: enCursoSinPagar ? FontWeight.w700 : FontWeight.w500,
-                    color: colorSub,
-                  ),
-                ),
-                if (enCursoSinPagar && fechaVencimiento != null) ...[
-                  const SizedBox(height: 1),
-                  Text(
-                    'Vence $fechaVencimiento',
-                    style: const TextStyle(fontSize: 9, color: Colors.white),
-                  ),
-                ],
-              ],
-            ),
-          ),
-          if (estado == _EstadoMes.pagado)
-            Positioned.fill(
-              child: CustomPaint(
-                painter: _DiagonalLinePainter(color: violeta),
+      child: Container(
+        decoration: BoxDecoration(
+          color: bgColor,
+          borderRadius: BorderRadius.circular(14),
+          border: borde != null ? Border.all(color: borde, width: 2.2) : null,
+        ),
+        alignment: Alignment.center,
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              label,
+              textScaler: escalaFechas(context),
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w800,
+                color: colorTexto,
+                letterSpacing: 1,
               ),
             ),
-        ],
+            if (subtitulo.isNotEmpty) ...[
+              const SizedBox(height: 2),
+              Text(
+                subtitulo,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 10,
+                  fontWeight: FontWeight.w600,
+                  color: colorSub,
+                ),
+              ),
+            ],
+            if (estado == _EstadoMes.enCurso && fechaVencimiento != null) ...[
+              const SizedBox(height: 1),
+              Text(
+                'Vence $fechaVencimiento',
+                textScaler: escalaFechas(context),
+                style: const TextStyle(fontSize: 9, color: rojo),
+              ),
+            ],
+          ],
+        ),
       ),
     );
   }
@@ -744,32 +637,3 @@ class _AnioBoton extends StatelessWidget {
   }
 }
 
-// ================== PINTOR PARA LA LÍNEA DIAGONAL ==================
-//
-// Línea "/" (de abajo a la izquierda hacia arriba a la derecha), igual que
-// el ícono de la leyenda "Pagado". Antes iba de arriba-izquierda a
-// abajo-derecha ("\"), al revés de lo que muestra la leyenda.
-class _DiagonalLinePainter extends CustomPainter {
-  final Color color;
-
-  _DiagonalLinePainter({required this.color});
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = color.withOpacity(0.9)
-      ..strokeWidth = 2
-      ..style = PaintingStyle.stroke;
-
-    canvas.drawLine(
-      Offset(0, size.height),
-      Offset(size.width, 0),
-      paint,
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant _DiagonalLinePainter oldDelegate) {
-    return oldDelegate.color != color;
-  }
-}

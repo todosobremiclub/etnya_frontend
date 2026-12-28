@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../theme/texto.dart';
 import '../api/api.dart';
 import '../widgets/social_footer.dart';
 
@@ -11,7 +12,7 @@ class NovedadesPage extends StatefulWidget {
 
 class _NovedadesPageState extends State<NovedadesPage> {
   // Cada elemento es un grupo (todas las novedades de una misma categoría).
-  late Future<List<List<Map<String, dynamic>>>> _future;
+  late Future<List<Map<String, dynamic>>> _future;
 
   static const _colorPorDefecto = Color(0xFFD9CBEF); // categorías sin color propio
 
@@ -21,11 +22,8 @@ class _NovedadesPageState extends State<NovedadesPage> {
     _future = _cargarNovedades();
   }
 
-  // Trae las novedades y las agrupa por categoría: primero la categoría con
-  // la publicación más reciente, y dentro de cada categoría, la última
-  // publicada primero (si hay más de una en la misma categoría, se ven
-  // juntas como un carrete deslizable en una sola tarjeta).
-  Future<List<List<Map<String, dynamic>>>> _cargarNovedades() async {
+  // Trae las novedades, una debajo de la otra, la más reciente primero.
+  Future<List<Map<String, dynamic>>> _cargarNovedades() async {
     final list = await Api.getNovedades();
     final items = list
         .where((e) => e is Map)
@@ -35,34 +33,8 @@ class _NovedadesPageState extends State<NovedadesPage> {
     DateTime fechaDe(Map<String, dynamic> n) =>
         DateTime.tryParse((n['fecha'] ?? '').toString()) ?? DateTime(2000);
 
-    // Agrupar por categoría (id, o "sin categoría" para noticias viejas
-    // que todavía no tengan una asignada).
-    final grupos = <String, List<Map<String, dynamic>>>{};
-    for (final n in items) {
-      final key = (n['categoria_id'] ?? 'sin_categoria').toString();
-      grupos.putIfAbsent(key, () => []).add(n);
-    }
-
-    // Más reciente primero, dentro de cada categoría.
-    for (final g in grupos.values) {
-      g.sort((a, b) => fechaDe(b).compareTo(fechaDe(a)));
-    }
-
-    // Categorías ordenadas por su publicación más reciente.
-    final claves = grupos.keys.toList()
-      ..sort((a, b) =>
-          fechaDe(grupos[b]!.first).compareTo(fechaDe(grupos[a]!.first)));
-
-    return [for (final k in claves) grupos[k]!];
-  }
-
-  Future<String> _nombre() async {
-    try {
-      final p = await Api.getPerfil();
-      return (p['nombre'] ?? '').toString().trim();
-    } catch (_) {
-      return '';
-    }
+    items.sort((a, b) => fechaDe(b).compareTo(fechaDe(a)));
+    return items;
   }
 
   Color _colorDe(Map<String, dynamic> n) {
@@ -144,128 +116,89 @@ class _NovedadesPageState extends State<NovedadesPage> {
           children: [
             const SizedBox(height: 8),
 
-            FutureBuilder<String>(
-              future: _nombre(),
-              builder: (context, snap) {
-                final nombre = snap.data ?? "";
-                return Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                  child: Row(
-                    children: [
-                      IconButton(
-                        onPressed: () => Navigator.pop(context),
-                        icon: const Icon(Icons.arrow_back),
-                      ),
-                      Expanded(
-                        child: Text(
-                          "Hola $nombre!",
-                          style: const TextStyle(
-                            fontSize: 22,
-                            fontFamily: 'Georgia',
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(16),
-                        child: Image.asset(
-                          'assets/logo.jpeg',
-                          width: 40,
-                          height: 40,
-                          fit: BoxFit.cover,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                    ],
+            // Encabezado: ← Novedades   [logo]
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Row(
+                children: [
+                  IconButton(
+                    onPressed: () => Navigator.pop(context),
+                    icon: const Icon(Icons.arrow_back),
                   ),
-                );
-              },
+                  const Expanded(
+                    child: Text(
+                      'Novedades',
+                      style: TextStyle(
+                        fontSize: 22,
+                        fontFamily: 'Georgia',
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(16),
+                    child: Image.asset(
+                      'assets/logo.jpeg',
+                      width: 40,
+                      height: 40,
+                      fit: BoxFit.cover,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                ],
+              ),
             ),
 
-            const SizedBox(height: 14),
+            const SizedBox(height: 10),
 
             Expanded(
-              child: FutureBuilder<List<List<Map<String, dynamic>>>>(
+              child: FutureBuilder<List<Map<String, dynamic>>>(
                 future: _future,
                 builder: (context, snap) {
                   if (!snap.hasData) {
                     return const Center(child: CircularProgressIndicator());
                   }
 
-                  final grupos = snap.data!;
+                  final novedades = snap.data!;
 
                   return Container(
                     margin: const EdgeInsets.symmetric(horizontal: 16),
                     decoration: const BoxDecoration(
-                      color: Color(0xFFB19AD9),
-                      borderRadius: BorderRadius.all(Radius.circular(36)),
+                      color: _kFondoLista, // gris muy suave
+                      borderRadius: BorderRadius.all(Radius.circular(28)),
                     ),
                     child: Column(
                       children: [
                         const Padding(
-                          padding: EdgeInsets.fromLTRB(20, 16, 20, 2),
-                          child: Column(
-                            children: [
-                              Text(
-                                "Novedades",
-                                textAlign: TextAlign.center,
-                                style: TextStyle(
-                                  fontSize: 26,
-                                  fontWeight: FontWeight.bold,
-                                  fontFamily: 'Georgia',
-                                  color: Colors.black,
-                                ),
-                              ),
-                              SizedBox(height: 4),
-                              Text(
-                                "Enterate de todo lo nuevo en Etnya",
-                                textAlign: TextAlign.center,
-                                style: TextStyle(fontSize: 12, color: Colors.black54),
-                              ),
-                            ],
+                          padding: EdgeInsets.fromLTRB(20, 14, 20, 0),
+                          child: Text(
+                            "Enterate de todo lo nuevo en Etnya",
+                            textAlign: TextAlign.center,
+                            style: TextStyle(fontSize: 12, color: Colors.black54),
                           ),
                         ),
                         Expanded(
-                          child: grupos.isEmpty
+                          child: novedades.isEmpty
                               ? const Center(
                                   child: Text("Sin novedades.",
                                       style: TextStyle(color: Colors.black54)),
                                 )
+                              // Una debajo de la otra, cada una con el color
+                              // de su tipo (categoría).
                               : ListView.separated(
-                                  padding: const EdgeInsets.fromLTRB(18, 16, 18, 8),
-                                  itemCount: grupos.length,
-                                  separatorBuilder: (_, __) => const SizedBox(height: 8),
+                                  padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                                  itemCount: novedades.length,
+                                  separatorBuilder: (_, __) => const SizedBox(height: 10),
                                   itemBuilder: (_, i) {
-                                    final grupo = grupos[i];
-                                    // Todas las novedades de un grupo comparten
-                                    // categoría (mismo color/ícono); si hay más
-                                    // de una, se ven juntas en un carrete
-                                    // deslizable dentro de una sola tarjeta.
-                                    final color = _colorDe(grupo.first);
+                                    final n = novedades[i];
                                     final categoria =
-                                        (grupo.first['categoria_nombre'] ?? 'Novedad').toString();
-                                    final icono = _iconoDe(categoria);
-
-                                    if (grupo.length == 1) {
-                                      return _tarjetaDe(
-                                        context: context,
-                                        n: grupo.first,
-                                        categoria: categoria,
-                                        color: color,
-                                        icono: icono,
-                                      );
-                                    }
-
-                                    return _CarruselNovedades(
-                                      itemBuilder: (n) => _tarjetaDe(
-                                        context: context,
-                                        n: n,
-                                        categoria: categoria,
-                                        color: color,
-                                        icono: icono,
-                                      ),
-                                      items: grupo,
-                                      color: color,
+                                        (n['categoria_nombre'] ?? 'Novedad').toString();
+                                    return _tarjetaDe(
+                                      context: context,
+                                      n: n,
+                                      categoria: categoria,
+                                      color: _colorDe(n),
+                                      icono: _iconoDe(categoria),
                                     );
                                   },
                                 ),
@@ -285,68 +218,8 @@ class _NovedadesPageState extends State<NovedadesPage> {
   }
 }
 
-// ================== CARRETE (varias novedades de una misma categoría) ==================
-
-class _CarruselNovedades extends StatefulWidget {
-  final List<Map<String, dynamic>> items;
-  final Color color;
-  final Widget Function(Map<String, dynamic> n) itemBuilder;
-
-  const _CarruselNovedades({
-    required this.items,
-    required this.color,
-    required this.itemBuilder,
-  });
-
-  @override
-  State<_CarruselNovedades> createState() => _CarruselNovedadesState();
-}
-
-class _CarruselNovedadesState extends State<_CarruselNovedades> {
-  final _controller = PageController();
-  int _index = 0;
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SizedBox(
-          height: 132,
-          child: PageView.builder(
-            controller: _controller,
-            itemCount: widget.items.length,
-            onPageChanged: (i) => setState(() => _index = i),
-            itemBuilder: (_, i) => widget.itemBuilder(widget.items[i]),
-          ),
-        ),
-        const SizedBox(height: 8),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: List.generate(
-            widget.items.length,
-            (i) => AnimatedContainer(
-              duration: const Duration(milliseconds: 200),
-              width: i == _index ? 16 : 7,
-              height: 7,
-              margin: const EdgeInsets.symmetric(horizontal: 3),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(4),
-                color: i == _index ? widget.color : widget.color.withOpacity(0.35),
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
+// Fondo de la lista de novedades: gris muy suave.
+const _kFondoLista = Color(0xFFF0F1F1);
 
 // ================== TARJETA DE NOVEDAD ==================
 
@@ -443,6 +316,7 @@ class _NovedadCard extends StatelessWidget {
                             if (fecha.isNotEmpty)
                               Text(
                                 fecha,
+                                textScaler: escalaFechas(context),
                                 style: TextStyle(
                                   fontSize: 9.5,
                                   fontWeight: FontWeight.w600,
@@ -597,6 +471,7 @@ class _DetalleNovedad extends StatelessWidget {
             if (fecha.isNotEmpty)
               Text(
                 fecha,
+                textScaler: escalaFechas(context),
                 style: const TextStyle(fontFamily: 'Georgia', color: Colors.grey),
               ),
             const SizedBox(height: 8),

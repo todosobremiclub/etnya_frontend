@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'theme/texto.dart';
 import 'package:flutter/foundation.dart' show kIsWeb, kDebugMode;
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
@@ -69,6 +70,17 @@ class EtnyaApp extends StatelessWidget {
         colorSchemeSeed: const Color(0xFF7E4C5B),
         scaffoldBackgroundColor: const Color(0xFFF2F7F5),
       ),
+      // Letras 15% más grandes en toda la app (las fechas usan
+      // escalaFechas() para quedar en su tamaño original).
+      builder: (context, child) {
+        final mq = MediaQuery.of(context);
+        return MediaQuery(
+          data: mq.copyWith(
+            textScaler: TextScaler.linear(mq.textScaler.scale(1.0) * kEscalaTexto),
+          ),
+          child: child!,
+        );
+      },
       home: const Gate(),
     );
   }
@@ -173,10 +185,7 @@ class _GateState extends State<Gate> with WidgetsBindingObserver {
     Navigator.of(context).popUntil((r) => r.isFirst);
     setState(() {
       _token = null;
-      _acceptedTerms = null;
-      _perfilFuture = null;
-      _proximaClaseFuture = null;
-      _recorridoFuture = null;
+      _limpiarDatosSocia();
     });
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
@@ -185,12 +194,35 @@ class _GateState extends State<Gate> with WidgetsBindingObserver {
     );
   }
 
+  /// La foto de perfil se guarda por socia: si en el mismo celular entra
+  /// otra socia, no ve la foto de la anterior.
+  Future<String> _prefFoto() async => '${_kFotoPerfilPref}_${await Api.claveSocia()}';
+
   Future<void> _cargarFotoLocal() async {
     final sp = await SharedPreferences.getInstance();
-    final path = sp.getString(_kFotoPerfilPref);
-    if (path != null && await File(path).exists()) {
-      if (mounted) setState(() => _fotoLocalPath = path);
+    final clave = await _prefFoto();
+    // Versiones anteriores guardaban una sola foto por celular: la primera
+    // socia que entra con esta versión se la queda.
+    final vieja = sp.getString(_kFotoPerfilPref);
+    if (vieja != null && sp.getString(clave) == null && await Api.token != null) {
+      await sp.setString(clave, vieja);
+      await sp.remove(_kFotoPerfilPref);
     }
+    final path = sp.getString(clave);
+    final existe = path != null && await File(path).exists();
+    if (mounted) setState(() => _fotoLocalPath = existe ? path : null);
+  }
+
+  /// Borra de memoria todo lo de la socia anterior (perfil, próxima clase,
+  /// recorrido, términos, foto), para que al entrar con otra socia en el
+  /// mismo celular se carguen sus propios datos.
+  void _limpiarDatosSocia() {
+    _perfilFuture = null;
+    _proximaClaseFuture = null;
+    _recorridoFuture = null;
+    _acceptedTerms = null;
+    _errorTerminos = false;
+    _fotoLocalPath = null;
   }
 
   /// Deja elegir una foto de perfil (cámara o galería). Se guarda una
@@ -231,7 +263,7 @@ class _GateState extends State<Gate> with WidgetsBindingObserver {
 
     if (accion == _AccionFoto.quitar) {
       final sp = await SharedPreferences.getInstance();
-      await sp.remove(_kFotoPerfilPref);
+      await sp.remove(await _prefFoto());
       if (mounted) setState(() => _fotoLocalPath = null);
       return;
     }
@@ -253,11 +285,14 @@ class _GateState extends State<Gate> with WidgetsBindingObserver {
     if (file == null) return; // canceló el picker
 
     final dir = await getApplicationDocumentsDirectory();
-    final destino = '${dir.path}/foto_perfil_local.jpg';
+    final destino = '${dir.path}/foto_perfil_${await Api.claveSocia()}.jpg';
     await File(file.path).copy(destino);
+    // La imagen puede haber cambiado con el mismo nombre de archivo
+    imageCache.clear();
+    imageCache.clearLiveImages();
 
     final sp = await SharedPreferences.getInstance();
-    await sp.setString(_kFotoPerfilPref, destino);
+    await sp.setString(await _prefFoto(), destino);
 
     if (mounted) setState(() => _fotoLocalPath = destino);
   }
@@ -361,7 +396,7 @@ class _GateState extends State<Gate> with WidgetsBindingObserver {
     if (!mounted) return;
     setState(() {
       _token = null;
-      _acceptedTerms = null;
+      _limpiarDatosSocia();
     });
   }
 
@@ -369,7 +404,12 @@ class _GateState extends State<Gate> with WidgetsBindingObserver {
     _timerSesion?.cancel();
     await _desvincularDispositivo();
     await Api.logout();
-    if (mounted) setState(() => _token = null);
+    if (mounted) {
+      setState(() {
+        _token = null;
+        _limpiarDatosSocia();
+      });
+    }
   }
 
   // ======== Próxima clase (tarjeta del Home) ========
@@ -505,7 +545,11 @@ class _GateState extends State<Gate> with WidgetsBindingObserver {
     if (_token == null) {
       return LoginPage(
         onLogged: () {
-          setState(() => _token = 'ok');
+          setState(() {
+            _limpiarDatosSocia(); // por si quedó algo de una socia anterior
+            _token = 'ok';
+          });
+          _cargarFotoLocal();
           _checkTerminos();
           _programarVencimientoSesion();
           if (!kIsWeb) {
@@ -816,7 +860,7 @@ class _PerfilCard extends StatelessWidget {
             width: double.infinity,
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
-              color: Colors.white,
+              color: _kFondoTarjeta, // mismo gris que las otras tarjetas
               borderRadius: BorderRadius.circular(24),
               boxShadow: [
                 BoxShadow(
@@ -927,6 +971,7 @@ class _PerfilCard extends StatelessWidget {
                         icon: Icons.calendar_today_outlined,
                         label: 'DESDE',
                         value: desde,
+                        esFecha: true,
                       ),
                     ),
                     Container(width: 1, height: 32, color: Colors.black12),
@@ -954,7 +999,9 @@ class _StatMini extends StatelessWidget {
   final String label;
   final String value;
 
-  const _StatMini({required this.icon, required this.label, required this.value});
+  final bool esFecha;
+
+  const _StatMini({required this.icon, required this.label, required this.value, this.esFecha = false});
 
   @override
   Widget build(BuildContext context) {
@@ -975,6 +1022,7 @@ class _StatMini extends StatelessWidget {
         const SizedBox(height: 2),
         Text(
           value,
+          textScaler: esFecha ? escalaFechas(context) : null,
           style: const TextStyle(
             fontSize: 13,
             fontWeight: FontWeight.w600,
@@ -1084,6 +1132,7 @@ class _ProximaClaseCard extends StatelessWidget {
                 const SizedBox(height: 2),
                 Text(
                   _labelFecha(dt),
+                  textScaler: escalaFechas(context),
                   style: const TextStyle(
                     fontSize: 17,
                     fontWeight: FontWeight.w700,
@@ -1093,6 +1142,7 @@ class _ProximaClaseCard extends StatelessWidget {
                 ),
                 Text(
                   '$hora hs',
+                  textScaler: escalaFechas(context),
                   style: const TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w600,

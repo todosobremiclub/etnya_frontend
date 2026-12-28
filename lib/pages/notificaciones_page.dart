@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../theme/texto.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import '../api/api.dart';
 
@@ -76,7 +77,7 @@ class _NotificacionesPageState extends State<NotificacionesPage> {
           children: [
             const SizedBox(height: 8),
 
-            // Header: ← Hola nombre!   [logo]
+            // Header: ← Notificaciones   [logo]
             Row(
               children: [
                 IconButton(
@@ -85,7 +86,7 @@ class _NotificacionesPageState extends State<NotificacionesPage> {
                 ),
                 Expanded(
                   child: Text(
-                    "Hola $_nombre!",
+                    "Notificaciones",
                     style: const TextStyle(
                       fontSize: 22,
                       fontWeight: FontWeight.w600,
@@ -147,6 +148,7 @@ class _NotificacionesPageState extends State<NotificacionesPage> {
                                         Text(n['mensaje'] ?? ''),
                                         const SizedBox(height: 4),
                                         Text(
+                                          textScaler: escalaFechas(context),
                                           fecha
                                               .toString()
                                               .substring(0, 16)
