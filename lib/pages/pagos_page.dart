@@ -14,6 +14,7 @@ class PagosPage extends StatefulWidget {
 class _PagosPageState extends State<PagosPage> {
   bool _loading = true;
   String _estadoPago = ''; // 'al_dia' | 'en_mora'
+  bool _becado = false; // socia becada: todos los meses como "Becado"
   DateTime? _proximoVencimiento;
 
   List<Map<String, dynamic>> _pagos = []; // pagos propios, más reciente primero
@@ -56,6 +57,7 @@ class _PagosPageState extends State<PagosPage> {
       final vencStr = (perfil['proximo_vencimiento'] ?? '').toString();
       setState(() {
         _estadoPago = (perfil['estado_pago'] ?? '').toString();
+        _becado = perfil['becado'] == true;
         _fechaIngreso =
             DateTime.tryParse((perfil['inicio_clases'] ?? '').toString());
         _proximoVencimiento = vencStr.isNotEmpty ? DateTime.tryParse(vencStr) : null;
@@ -311,7 +313,7 @@ class _PagosPageState extends State<PagosPage> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                alDia ? 'Estás al día' : 'Tenés un pago pendiente',
+                                _becado ? 'Becado' : (alDia ? 'Estás al día' : 'Tenés un pago pendiente'),
                                 style: TextStyle(
                                   fontWeight: FontWeight.w700,
                                   fontSize: 14,
@@ -414,6 +416,9 @@ class _PagosPageState extends State<PagosPage> {
                       _EstadoMes estado;
                       if (_esAntesDeIngreso(_anio, mesNumero)) {
                         estado = _EstadoMes.antesDeIngreso;
+                      } else if (_becado) {
+                        // Socia becada: todos los meses figuran como pagos.
+                        estado = _EstadoMes.pagado;
                       } else if (pagado) {
                         estado = _EstadoMes.pagado;
                       } else if (esMesEnCurso) {
@@ -428,12 +433,13 @@ class _PagosPageState extends State<PagosPage> {
                         index: index,
                         label: label,
                         estado: estado,
+                        becado: _becado,
                         esMesEnCurso: esMesEnCurso,
                         // El abono se paga del 1 al 10 de cada mes.
-                        fechaVencimiento: esMesEnCurso
+                        fechaVencimiento: esMesEnCurso && !_becado
                             ? '10/${mesNumero.toString().padLeft(2, '0')}'
                             : null,
-                        onTap: pagado ? () => _mostrarCupon(mesNumero) : null,
+                        onTap: pagado && !_becado ? () => _mostrarCupon(mesNumero) : null,
                       );
                     },
                   ),
@@ -497,6 +503,7 @@ class _MesCard extends StatelessWidget {
   final String label;
   final _EstadoMes estado;
   final bool esMesEnCurso;
+  final bool becado;
   final String? fechaVencimiento;
   final int index;
   final VoidCallback? onTap;
@@ -505,6 +512,7 @@ class _MesCard extends StatelessWidget {
     required this.label,
     required this.estado,
     required this.esMesEnCurso,
+    this.becado = false,
     required this.fechaVencimiento,
     required this.index,
     this.onTap,
@@ -535,7 +543,7 @@ class _MesCard extends StatelessWidget {
       case _EstadoMes.pagado:
         borde = verde;
         colorSub = verde;
-        subtitulo = 'Pagado';
+        subtitulo = becado ? 'Becado' : 'Pagado';
         break;
       case _EstadoMes.enCurso:
         // Mes en curso sin pagar: falta de pago, borde rojo.

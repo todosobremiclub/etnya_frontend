@@ -774,10 +774,10 @@ class _HomeHeader extends StatelessWidget {
           child: FutureBuilder<Map<String, dynamic>>(
             future: perfilFuture,
             builder: (context, snap) {
-              String saludo = 'Hola! 👋';
+              String saludo = 'Hola!';
               if (snap.hasData) {
                 final nombre = (snap.data!['nombre'] ?? '').toString().trim();
-                if (nombre.isNotEmpty) saludo = 'Hola, $nombre 👋';
+                if (nombre.isNotEmpty) saludo = 'Hola, $nombre';
               }
               return Text(
                 saludo,
@@ -1188,6 +1188,7 @@ class _PlanPagoCard extends StatelessWidget {
             final plan = (p?['tipo_clase'] ?? '').toString().trim();
             final planLabel = plan.isEmpty ? 'Mi plan' : plan.split('-').first.trim();
             final vencStr = (p?['proximo_vencimiento'] ?? '').toString();
+            final esBecado = p?['becado'] == true;
             final alDia = (p?['estado_pago'] ?? '').toString() == 'al_dia';
             final colorEstado =
                 alDia ? _kVioleta : const Color(0xFFD9534F); // rojo solo si está en mora
@@ -1218,7 +1219,7 @@ class _PlanPagoCard extends StatelessWidget {
                   style: TextStyle(fontSize: 10, color: Colors.black54),
                 ),
                 Text(
-                  vencStr.isEmpty ? '-' : _formatFecha(vencStr),
+                  esBecado ? 'Becado' : (vencStr.isEmpty ? '-' : _formatFecha(vencStr)),
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w700,

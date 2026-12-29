@@ -20,10 +20,27 @@ const _meses = [
   'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
   'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre',
 ];
+const _mesesCortos = ['E', 'F', 'M', 'A', 'M', 'J', 'J', 'A', 'S', 'O', 'N', 'D'];
 
-/// "Mi recorrido": progreso de la socia — clases del mes contra el
-/// objetivo (clases programadas en el mes), constancia (% de asistencia),
-/// récord (inicio, clases realizadas, mejor mes, racha) y ritmo semanal.
+/// Desde cuándo se cuenta el progreso: 1/1/2027, o la fecha de ingreso de
+/// la socia si es posterior.
+final DateTime _kInicioConteo = DateTime(2027, 1, 1);
+
+/// Metas de clases tomadas (en total, desde el inicio del conteo).
+const _kMetas = [10, 25, 50, 100, 150, 200, 300, 400, 500];
+
+/// Un logro (insignia) de la socia.
+class _Logro {
+  final String titulo;
+  final IconData icono;
+  final bool conseguido;
+  const _Logro(this.titulo, this.icono, this.conseguido);
+}
+
+/// "Mi progreso": clases del mes (anillo), asistencia del año, clases por
+/// mes, racha de semanas, total con próxima meta, tiempo en Etnya y logros.
+/// Las clases se cuentan desde el 1/1/2027 (o desde la fecha de ingreso si
+/// es posterior).
 class MiRecorridoPage extends StatefulWidget {
   const MiRecorridoPage({super.key});
 
@@ -35,23 +52,25 @@ class _MiRecorridoPageState extends State<MiRecorridoPage> {
   bool _loading = true;
   String? _error;
 
+  DateTime? _ingreso;          // fecha de ingreso real (para "Tiempo en Etnya")
+  DateTime _desde = _kInicioConteo; // desde cuándo se cuentan las clases
+  int _anio = DateTime.now().year;  // año que se muestra en asistencia y gráfico
+
   // Mes actual
-  int _clasesMes = 0;      // clases a las que vino este mes
-  int _objetivoMes = 0;    // clases programadas este mes
-  int _pendientesMes = 0;  // clases de este mes que todavía no pasaron
+  int _clasesMes = 0;
+  int _objetivoMes = 0;
+  int _pendientesMes = 0;
 
-  // Constancia: asistidas / clases ya pasadas que tenía programadas,
-  // en los últimos 12 meses
+  // Año
   int? _asistenciaPct;
+  List<int> _clasesPorMes = List.filled(12, 0);
 
-  // Récord
-  DateTime? _inicio;
-  int _clasesTotales = 0;
-  String? _mejorMesLabel;
-  int _rachaSemanas = 0;
-
-  // Ritmo: últimas 5 semanas (la última es la actual), true = asistió
+  // Totales y rachas
+  int _total = 0;
+  int _racha = 0;
+  int _mejorRacha = 0;
   List<bool> _ultimasSemanas = const [];
+  bool _mesPerfecto = false;
 
   @override
   void initState() {
@@ -76,142 +95,171 @@ class _MiRecorridoPageState extends State<MiRecorridoPage> {
   Future<void> _cargar() async {
     try {
       final ahora = DateTime.now();
+      final perfil = await Api.getPerfil().catchError((_) => <String, dynamic>{});
+      _ingreso = DateTime.tryParse((perfil['inicio_clases'] ?? '').toString())?.toLocal();
 
-      // Perfil (fecha de inicio) y recorrido (clases totales históricas)
-      final perfilF = Api.getPerfil().catchError((_) => <String, dynamic>{});
-      final recorridoF =
-          Api.getRecorrido().catchError((_) => <String, dynamic>{});
-      final perfil = await perfilF;
-      final recorrido = await recorridoF;
+      // Inicio del conteo: 1/1/2027 o la fecha de ingreso, la que sea posterior.
+      var desde = _kInicioConteo;
+      if (_ingreso != null) {
+        final ing = DateTime(_ingreso!.year, _ingreso!.month, _ingreso!.day);
+        if (ing.isAfter(desde)) desde = ing;
+      }
+      _desde = desde;
+      _anio = ahora.isBefore(desde) ? desde.year : ahora.year;
 
-      _inicio = DateTime.tryParse((perfil['inicio_clases'] ?? '').toString())
-          ?.toLocal();
-
-      // Meses a consultar: desde el inicio (máx. 24 meses hacia atrás)
-      // hasta el mes actual. Se piden en paralelo.
-      final desdeMin = DateTime(ahora.year, ahora.month - 23, 1);
-      var desde = _inicio != null
-          ? DateTime(_inicio!.year, _inicio!.month, 1)
-          : DateTime(ahora.year, ahora.month - 11, 1);
-      if (desde.isBefore(desdeMin)) desde = desdeMin;
-
+      // Meses a consultar: desde el inicio del conteo hasta el mes actual
+      // (máximo 36 meses), en paralelo.
       final meses = <DateTime>[];
-      for (var m = desde;
-          !m.isAfter(DateTime(ahora.year, ahora.month, 1));
-          m = DateTime(m.year, m.month + 1, 1)) {
+      final ultimoMes = DateTime(ahora.year, ahora.month, 1);
+      var m = DateTime(desde.year, desde.month, 1);
+      final tope = DateTime(ultimoMes.year, ultimoMes.month - 35, 1);
+      if (m.isBefore(tope)) m = tope;
+      for (; !m.isAfter(ultimoMes); m = DateTime(m.year, m.month + 1, 1)) {
         meses.add(m);
       }
 
-      final respuestas = await Future.wait(meses.map((m) => Api.getClases(_ym(m))
-          .catchError((_) => <String, dynamic>{})));
+      final respuestas = await Future.wait(meses.map((mm) =>
+          Api.getClases(_ym(mm)).catchError((_) => <String, dynamic>{})));
 
-      final asistidasPorMes = <DateTime, int>{};
-      final semanasConClase = <DateTime>{};
-      int asistidas = 0;
-      int pasadasProgramadas = 0;
-      int clasesMes = 0;
-      int objetivoMes = 0;
-      int pendientesMes = 0;
-      final haceUnAnio = ahora.subtract(const Duration(days: 365));
+      int clasesMes = 0, objetivoMes = 0, pendientesMes = 0;
+      int asistidasAnio = 0, marcadasAnio = 0, total = 0;
+      final porMes = List<int>.filled(12, 0);
+      final semanas = <DateTime>{};
+      final faltasPorMes = <String, int>{};
+      final asistPorMes = <String, int>{};
 
       for (var i = 0; i < meses.length; i++) {
         final mes = meses[i];
         final items = (respuestas[i]['items'] as List? ?? [])
             .map((e) => Map<String, dynamic>.from(e as Map));
         final esMesActual = mes.year == ahora.year && mes.month == ahora.month;
+        final claveMes = _ym(mes);
 
         for (final c in items) {
           final estado = (c['estado'] ?? '').toString().toLowerCase();
-          if (estado.contains('cancel') || estado.contains('feriado')) continue;
+          final tipo = (c['tipo'] ?? '').toString().toLowerCase();
+          if (estado.contains('cancel') || estado.contains('feriado') || tipo == 'prueba') continue;
 
           final fecha = _fechaClase(c);
+          if (fecha == null || fecha.isBefore(desde)) continue; // antes del inicio del conteo
+
           final asistio = estado == 'asistio';
+          final falta = estado == 'con_aviso' || estado == 'sin_aviso' || estado == 'sobre_hora';
 
           if (esMesActual) {
             objetivoMes++;
             if (asistio) clasesMes++;
-            if (!asistio && fecha != null && !fecha.isBefore(ahora)) {
-              pendientesMes++;
-            }
+            if (!asistio && !fecha.isBefore(ahora)) pendientesMes++;
           }
-
           if (asistio) {
-            asistidasPorMes[mes] = (asistidasPorMes[mes] ?? 0) + 1;
-            if (fecha != null) semanasConClase.add(_lunes(fecha));
+            total++;
+            semanas.add(_lunes(fecha));
+            asistPorMes[claveMes] = (asistPorMes[claveMes] ?? 0) + 1;
+            if (fecha.year == _anio) porMes[fecha.month - 1]++;
           }
-
-          // Para la constancia solo cuentan clases ya pasadas de los
-          // últimos 12 meses
-          if (fecha != null &&
-              fecha.isBefore(ahora) &&
-              fecha.isAfter(haceUnAnio)) {
-            if (asistio ||
-                estado == 'con_aviso' ||
-                estado == 'sin_aviso' ||
-                estado.contains('ausente')) {
-              pasadasProgramadas++;
-              if (asistio) asistidas++;
-            }
+          if (falta) faltasPorMes[claveMes] = (faltasPorMes[claveMes] ?? 0) + 1;
+          if (fecha.year == _anio && fecha.isBefore(ahora) && (asistio || falta)) {
+            marcadasAnio++;
+            if (asistio) asistidasAnio++;
           }
         }
       }
 
-      // Mejor mes
-      String? mejorMes;
-      if (asistidasPorMes.isNotEmpty) {
-        final mejor = asistidasPorMes.entries
-            .reduce((a, b) => b.value > a.value ? b : a);
-        mejorMes = '${_meses[mejor.key.month - 1]} · ${mejor.value} clases';
-      }
-
-      // Racha: semanas seguidas con al menos una clase. Si la semana
-      // actual todavía no tiene clase, no corta la racha (arranca a contar
-      // desde la semana pasada).
+      // Racha actual: semanas seguidas con al menos una clase (si esta
+      // semana todavía no vino, se cuenta desde la semana pasada).
       final semanaActual = _lunes(ahora);
-      var cursor = semanasConClase.contains(semanaActual)
+      var cursor = semanas.contains(semanaActual)
           ? semanaActual
           : semanaActual.subtract(const Duration(days: 7));
       int racha = 0;
-      while (semanasConClase.contains(cursor)) {
+      while (semanas.contains(cursor)) {
         racha++;
         cursor = cursor.subtract(const Duration(days: 7));
       }
 
+      // Mejor racha de todo el período
+      final ordenadas = semanas.toList()..sort();
+      int mejor = 0, actual = 0;
+      DateTime? anterior;
+      for (final s in ordenadas) {
+        actual = (anterior != null && s.difference(anterior).inDays == 7) ? actual + 1 : 1;
+        if (actual > mejor) mejor = actual;
+        anterior = s;
+      }
+
+      // Mes perfecto: un mes ya terminado con 4 o más clases y ninguna falta.
+      bool mesPerfecto = false;
+      for (final mm in meses) {
+        final terminado = DateTime(mm.year, mm.month + 1, 1).isBefore(ahora) ||
+            DateTime(mm.year, mm.month + 1, 1).isAtSameMomentAs(DateTime(ahora.year, ahora.month, 1));
+        final k = _ym(mm);
+        if (terminado && (asistPorMes[k] ?? 0) >= 4 && (faltasPorMes[k] ?? 0) == 0) {
+          mesPerfecto = true;
+          break;
+        }
+      }
+
       final ultimas = List.generate(5, (i) {
         final s = semanaActual.subtract(Duration(days: 7 * (4 - i)));
-        return semanasConClase.contains(s);
+        return semanas.contains(s);
       });
-
-      final totalesBackend = recorrido['clases_totales'];
-      final totalCalculado =
-          asistidasPorMes.values.fold<int>(0, (a, b) => a + b);
 
       if (!mounted) return;
       setState(() {
         _clasesMes = clasesMes;
         _objetivoMes = objetivoMes;
         _pendientesMes = pendientesMes;
-        _asistenciaPct = pasadasProgramadas == 0
-            ? null
-            : ((asistidas * 100) / pasadasProgramadas).round();
-        _clasesTotales =
-            totalesBackend is int ? totalesBackend : totalCalculado;
-        _mejorMesLabel = mejorMes;
-        _rachaSemanas = racha;
+        _asistenciaPct = marcadasAnio == 0 ? null : ((asistidasAnio * 100) / marcadasAnio).round();
+        _clasesPorMes = porMes;
+        _total = total;
+        _racha = racha;
+        _mejorRacha = mejor;
         _ultimasSemanas = ultimas;
+        _mesPerfecto = mesPerfecto;
         _loading = false;
+        _error = null;
       });
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = 'No pudimos cargar tu recorrido: $e';
+        _error = 'No pudimos cargar tu progreso. Probá de nuevo en un rato.';
         _loading = false;
       });
     }
   }
 
-  /// Próximo hito de clases totales (múltiplos de 10: 10, 20, 30...).
-  int get _proximoHito => ((_clasesTotales ~/ 10) + 1) * 10;
+  // ───────────────────────── Cálculos para mostrar ─────────────────────────
+
+  int get _proximaMeta => _kMetas.firstWhere((m) => m > _total, orElse: () => ((_total ~/ 100) + 1) * 100);
+
+  String get _tiempoEnEtnya {
+    final ing = _ingreso;
+    if (ing == null) return '-';
+    final hoy = DateTime.now();
+    var meses = (hoy.year - ing.year) * 12 + (hoy.month - ing.month);
+    if (hoy.day < ing.day) meses--;
+    if (meses < 1) return 'Recién empezás';
+    final anios = meses ~/ 12;
+    final resto = meses % 12;
+    final a = anios == 0 ? '' : (anios == 1 ? '1 año' : '$anios años');
+    final m = resto == 0 ? '' : (resto == 1 ? '1 mes' : '$resto meses');
+    return [a, m].where((x) => x.isNotEmpty).join(' y ');
+  }
+
+  List<_Logro> get _logros => [
+        _Logro('Primera clase', Icons.flag_rounded, _total >= 1),
+        _Logro('10 clases', Icons.looks_one_rounded, _total >= 10),
+        _Logro('25 clases', Icons.star_rounded, _total >= 25),
+        _Logro('50 clases', Icons.workspace_premium_rounded, _total >= 50),
+        _Logro('100 clases', Icons.emoji_events_rounded, _total >= 100),
+        _Logro('Mes perfecto', Icons.verified_rounded, _mesPerfecto),
+        _Logro('4 semanas seguidas', Icons.local_fire_department_rounded, _mejorRacha >= 4),
+        _Logro('12 semanas seguidas', Icons.whatshot_rounded, _mejorRacha >= 12),
+      ];
+
+  bool get _antesDelInicio => DateTime.now().isBefore(_desde);
+
+  // ───────────────────────── Pantalla ─────────────────────────
 
   @override
   Widget build(BuildContext context) {
@@ -233,10 +281,7 @@ class _MiRecorridoPageState extends State<MiRecorridoPage> {
                             child: Text(
                               _error!,
                               textAlign: TextAlign.center,
-                              style: const TextStyle(
-                                fontFamily: 'Georgia',
-                                color: Colors.black54,
-                              ),
+                              style: const TextStyle(fontFamily: 'Georgia', color: Colors.black54),
                             ),
                           ),
                         )
@@ -245,20 +290,28 @@ class _MiRecorridoPageState extends State<MiRecorridoPage> {
                           child: ListView(
                             padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
                             children: [
-                              _cardObjetivo(),
+                              if (_antesDelInicio) ...[
+                                _avisoInicio(context),
+                                const SizedBox(height: 12),
+                              ],
+                              _cardMes(context),
                               const SizedBox(height: 12),
                               IntrinsicHeight(
                                 child: Row(
                                   crossAxisAlignment: CrossAxisAlignment.stretch,
                                   children: [
-                                    Expanded(child: _cardConstancia()),
+                                    Expanded(child: _cardAsistencia()),
                                     const SizedBox(width: 10),
-                                    Expanded(child: _cardRecord()),
+                                    Expanded(child: _cardRecord(context)),
                                   ],
                                 ),
                               ),
                               const SizedBox(height: 12),
-                              _cardRitmo(),
+                              _cardGrafico(context),
+                              const SizedBox(height: 12),
+                              _cardRacha(),
+                              const SizedBox(height: 12),
+                              _cardLogros(),
                             ],
                           ),
                         ),
@@ -270,7 +323,6 @@ class _MiRecorridoPageState extends State<MiRecorridoPage> {
     );
   }
 
-  // ───────────────────────── Header ─────────────────────────
   Widget _header(BuildContext context) {
     return Row(
       children: [
@@ -281,47 +333,51 @@ class _MiRecorridoPageState extends State<MiRecorridoPage> {
         Container(
           width: 40,
           height: 40,
-          decoration: const BoxDecoration(
-            color: _kLila,
-            shape: BoxShape.circle,
-          ),
-          child: const Icon(Icons.bar_chart_rounded,
-              color: _kVioletaOscuro, size: 22),
+          decoration: const BoxDecoration(color: _kLila, shape: BoxShape.circle),
+          child: const Icon(Icons.bar_chart_rounded, color: _kVioletaOscuro, size: 22),
         ),
         const SizedBox(width: 10),
         const Expanded(
           child: Text(
-            'Mi recorrido',
-            style: TextStyle(
-              fontSize: 22,
-              fontWeight: FontWeight.w600,
-              fontFamily: 'Georgia',
-            ),
+            'Mi progreso',
+            style: TextStyle(fontSize: 22, fontWeight: FontWeight.w600, fontFamily: 'Georgia'),
           ),
         ),
         ClipRRect(
           borderRadius: BorderRadius.circular(16),
-          child: Image.asset(
-            'assets/logo.jpeg',
-            width: 40,
-            height: 40,
-            fit: BoxFit.cover,
-          ),
+          child: Image.asset('assets/logo.jpeg', width: 40, height: 40, fit: BoxFit.cover),
         ),
         const SizedBox(width: 12),
       ],
     );
   }
 
-  // ─────────────── Card 1: clases del mes vs objetivo ───────────────
-  Widget _cardObjetivo() {
-    final progreso =
-        _objetivoMes == 0 ? 0.0 : (_clasesMes / _objetivoMes).clamp(0.0, 1.0);
-    final mes = _meses[DateTime.now().month - 1].toLowerCase();
-    final faltanHito = _proximoHito - _clasesTotales;
+  Widget _avisoInicio(BuildContext context) {
+    final d = _desde;
+    return _Card(
+      color: _kVerdeAguaSuave,
+      padding: const EdgeInsets.all(14),
+      child: Row(
+        children: [
+          const Icon(Icons.event_available_rounded, color: _kVerdeAgua),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              'Tu progreso empieza a contarse el ${d.day} de ${_meses[d.month - 1].toLowerCase()} de ${d.year}. ¡Te esperamos!',
+              style: const TextStyle(fontFamily: 'Georgia', fontSize: 13),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
-    // Clases del mes que ya pasaron y a las que no vino
+  // ─────────────── Clases del mes (anillo) + próxima meta ───────────────
+  Widget _cardMes(BuildContext context) {
+    final progreso = _objetivoMes == 0 ? 0.0 : (_clasesMes / _objetivoMes).clamp(0.0, 1.0);
+    final mes = _meses[DateTime.now().month - 1].toLowerCase();
     final perdidas = _objetivoMes - _clasesMes - _pendientesMes;
+    final faltanMeta = _proximaMeta - _total;
 
     String titulo;
     String detalle;
@@ -338,9 +394,7 @@ class _MiRecorridoPageState extends State<MiRecorridoPage> {
           : 'No faltaste a ninguna. Te quedan $_pendientesMes clases este mes.';
     } else {
       titulo = '¡Seguí sumando!';
-      detalle = _pendientesMes == 1
-          ? 'Te queda 1 clase este mes.'
-          : 'Te quedan $_pendientesMes clases este mes.';
+      detalle = _pendientesMes == 1 ? 'Te queda 1 clase este mes.' : 'Te quedan $_pendientesMes clases este mes.';
     }
 
     return _Card(
@@ -352,42 +406,19 @@ class _MiRecorridoPageState extends State<MiRecorridoPage> {
             width: 120,
             height: 120,
             child: CustomPaint(
-              painter: _AnilloPainter(
-                progreso: progreso,
-                color: _kVioleta,
-                fondo: _kGrisAnillo,
-                grosor: 9,
-              ),
+              painter: _AnilloPainter(progreso: progreso, color: _kVioleta, fondo: _kGrisAnillo, grosor: 9),
               child: Center(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text(
-                      '$_clasesMes',
-                      style: const TextStyle(
-                        fontFamily: 'Georgia',
-                        fontWeight: FontWeight.w800,
-                        fontSize: 34,
-                        height: 1,
-                      ),
-                    ),
-                    Text(
-                      'de $_objetivoMes clases',
-                      style: const TextStyle(
-                        fontFamily: 'Georgia',
-                        fontWeight: FontWeight.w600,
-                        fontSize: 13,
-                      ),
-                    ),
+                    Text('$_clasesMes',
+                        style: const TextStyle(fontFamily: 'Georgia', fontWeight: FontWeight.w800, fontSize: 34, height: 1)),
+                    Text('de $_objetivoMes clases',
+                        style: const TextStyle(fontFamily: 'Georgia', fontWeight: FontWeight.w600, fontSize: 12)),
                     const SizedBox(height: 2),
-                    Text(
-                      'en $mes',
-                      style: const TextStyle(
-                        fontFamily: 'Georgia',
-                        fontSize: 10,
-                        color: Colors.black54,
-                      ),
-                    ),
+                    Text('en $mes',
+                        textScaler: escalaFechas(context),
+                        style: const TextStyle(fontFamily: 'Georgia', fontSize: 10, color: Colors.black54)),
                   ],
                 ),
               ),
@@ -398,78 +429,32 @@ class _MiRecorridoPageState extends State<MiRecorridoPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        titulo,
-                        style: const TextStyle(
-                          fontFamily: 'Georgia',
-                          fontWeight: FontWeight.w700,
-                          fontSize: 17,
-                          color: _kVioletaOscuro,
-                        ),
-                      ),
-                    ),
-                    const Icon(Icons.favorite_border,
-                        color: _kVerdeAgua, size: 22),
-                  ],
-                ),
+                Text(titulo,
+                    style: const TextStyle(
+                        fontFamily: 'Georgia', fontWeight: FontWeight.w700, fontSize: 17, color: _kVioletaOscuro)),
                 const SizedBox(height: 4),
-                Text(
-                  detalle,
-                  style: const TextStyle(
-                    fontFamily: 'Georgia',
-                    fontSize: 13,
-                    color: Colors.black87,
-                  ),
-                ),
+                Text(detalle, style: const TextStyle(fontFamily: 'Georgia', fontSize: 13, color: Colors.black87)),
                 const SizedBox(height: 12),
                 Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                  decoration: BoxDecoration(
-                    color: _kLila.withOpacity(0.7),
-                    borderRadius: BorderRadius.circular(14),
-                  ),
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  decoration: BoxDecoration(color: _kLila.withOpacity(0.7), borderRadius: BorderRadius.circular(14)),
                   child: Row(
                     children: [
-                      const Icon(Icons.trending_up,
-                          color: _kVioletaOscuro, size: 20),
+                      const Icon(Icons.trending_up, color: _kVioletaOscuro, size: 20),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Text(
-                              'PRÓXIMA META',
-                              style: TextStyle(
-                                fontFamily: 'Georgia',
-                                fontSize: 9,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: 0.5,
-                                color: _kVioletaOscuro,
-                              ),
-                            ),
-                            Text(
-                              '$_proximoHito clases en total',
-                              style: const TextStyle(
-                                fontFamily: 'Georgia',
-                                fontSize: 16,
-                                fontWeight: FontWeight.w700,
-                                color: _kVioletaOscuro,
-                              ),
-                            ),
-                            Text(
-                              faltanHito == 1
-                                  ? 'Te falta 1 clase'
-                                  : 'Te faltan $faltanHito clases',
-                              style: const TextStyle(
-                                fontFamily: 'Georgia',
-                                fontSize: 11,
-                                color: _kVioletaOscuro,
-                              ),
-                            ),
+                            const Text('PRÓXIMA META',
+                                style: TextStyle(
+                                    fontFamily: 'Georgia', fontSize: 9, fontWeight: FontWeight.w700,
+                                    letterSpacing: 0.5, color: _kVioletaOscuro)),
+                            Text('$_proximaMeta clases',
+                                style: const TextStyle(
+                                    fontFamily: 'Georgia', fontSize: 16, fontWeight: FontWeight.w700, color: _kVioletaOscuro)),
+                            Text(faltanMeta == 1 ? 'Te falta 1 clase' : 'Te faltan $faltanMeta clases',
+                                style: const TextStyle(fontFamily: 'Georgia', fontSize: 11, color: _kVioletaOscuro)),
                           ],
                         ),
                       ),
@@ -484,16 +469,16 @@ class _MiRecorridoPageState extends State<MiRecorridoPage> {
     );
   }
 
-  // ─────────────── Card 2: constancia (% asistencia) ───────────────
-  Widget _cardConstancia() {
+  // ─────────────── Asistencia del año ───────────────
+  Widget _cardAsistencia() {
     final pct = _asistenciaPct;
     String titulo;
     String detalle;
     if (pct == null) {
       titulo = '¡Arrancamos!';
-      detalle = 'Tu constancia aparece después de tus primeras clases.';
+      detalle = 'Tu asistencia aparece después de tus primeras clases.';
     } else if (pct >= 80) {
-      titulo = '¡Excelente trabajo!';
+      titulo = '¡Excelente!';
       detalle = 'Sos muy constante.\nSeguí así 💪';
     } else if (pct >= 50) {
       titulo = '¡Muy bien!';
@@ -509,89 +494,43 @@ class _MiRecorridoPageState extends State<MiRecorridoPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const _Etiqueta('TU CONSTANCIA'),
-          const Text(
-            'Asistencia de los últimos 12 meses',
-            style: TextStyle(
-              fontFamily: 'Georgia',
-              fontSize: 10,
-              color: Colors.black54,
-            ),
-          ),
+          const _Etiqueta('ASISTENCIA'),
+          Text('Año $_anio',
+              textScaler: escalaFechas(context),
+              style: const TextStyle(fontFamily: 'Georgia', fontSize: 10, color: Colors.black54)),
           const SizedBox(height: 10),
           Center(
             child: SizedBox(
               width: 104,
               height: 104,
               child: CustomPaint(
-                painter: _AnilloPainter(
-                  progreso: (pct ?? 0) / 100,
-                  color: _kVerdeAgua,
-                  fondo: _kGrisAnillo,
-                  grosor: 7,
-                ),
+                painter: _AnilloPainter(progreso: (pct ?? 0) / 100, color: _kVerdeAgua, fondo: _kGrisAnillo, grosor: 7),
                 child: Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        pct == null ? '-' : '$pct%',
-                        style: const TextStyle(
-                          fontFamily: 'Georgia',
-                          fontWeight: FontWeight.w800,
-                          fontSize: 24,
-                        ),
-                      ),
-                      const Text(
-                        'asistencia',
-                        style: TextStyle(
-                          fontFamily: 'Georgia',
-                          fontSize: 11,
-                          color: Colors.black54,
-                        ),
-                      ),
-                    ],
-                  ),
+                  child: Text(pct == null ? '-' : '$pct%',
+                      style: const TextStyle(fontFamily: 'Georgia', fontWeight: FontWeight.w800, fontSize: 24)),
                 ),
               ),
             ),
           ),
           const SizedBox(height: 12),
           Center(
-            child: Text(
-              titulo,
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                fontFamily: 'Georgia',
-                fontWeight: FontWeight.w700,
-                fontSize: 14,
-                color: _kVerdeAgua,
-              ),
-            ),
+            child: Text(titulo,
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontFamily: 'Georgia', fontWeight: FontWeight.w700, fontSize: 14, color: _kVerdeAgua)),
           ),
           const SizedBox(height: 4),
           Center(
-            child: Text(
-              detalle,
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                fontFamily: 'Georgia',
-                fontSize: 12,
-                color: Colors.black87,
-              ),
-            ),
+            child: Text(detalle,
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontFamily: 'Georgia', fontSize: 12, color: Colors.black87)),
           ),
         ],
       ),
     );
   }
 
-  // ─────────────── Card 3: récord ───────────────
-  Widget _cardRecord() {
-    final empezaste = _inicio == null
-        ? '-'
-        : '${_meses[_inicio!.month - 1]} ${_inicio!.year}';
-
+  // ─────────────── Récord: tiempo en Etnya, total, rachas ───────────────
+  Widget _cardRecord(BuildContext context) {
     return _Card(
       color: _kLilaSuave,
       padding: const EdgeInsets.fromLTRB(12, 14, 12, 14),
@@ -600,35 +539,85 @@ class _MiRecorridoPageState extends State<MiRecorridoPage> {
         children: [
           const _Etiqueta('TU RÉCORD'),
           const SizedBox(height: 10),
-          _FilaRecord(
-            icon: Icons.calendar_month_outlined,
-            titulo: 'Empezaste',
-            valor: empezaste,
-            esFecha: true,
-          ),
-          _FilaRecord(
-            icon: Icons.bar_chart_rounded,
-            titulo: 'Clases realizadas',
-            valor: '$_clasesTotales',
-          ),
-          _FilaRecord(
-            icon: Icons.emoji_events_outlined,
-            titulo: 'Mejor mes',
-            valor: _mejorMesLabel ?? '-',
-          ),
+          _FilaRecord(icon: Icons.favorite_rounded, titulo: 'Tiempo en Etnya', valor: _tiempoEnEtnya),
+          _FilaRecord(icon: Icons.fitness_center_rounded, titulo: 'Clases tomadas', valor: '$_total'),
           _FilaRecord(
             icon: Icons.local_fire_department,
             iconColor: Colors.deepOrange,
-            titulo: 'Semanas seguidas viniendo',
-            valor: _rachaSemanas == 1 ? '1 semana' : '$_rachaSemanas semanas',
+            titulo: 'Semanas seguidas',
+            valor: _racha == 1 ? '1 semana' : '$_racha semanas',
+          ),
+          _FilaRecord(
+            icon: Icons.emoji_events_outlined,
+            titulo: 'Mejor racha',
+            valor: _mejorRacha == 1 ? '1 semana' : '$_mejorRacha semanas',
           ),
         ],
       ),
     );
   }
 
-  // ─────────────── Card 4: ritmo semanal ───────────────
-  Widget _cardRitmo() {
+  // ─────────────── Gráfico: clases por mes ───────────────
+  Widget _cardGrafico(BuildContext context) {
+    final hoy = DateTime.now();
+    final maximo = math.max(4, _clasesPorMes.reduce(math.max));
+    return _Card(
+      color: _kLilaSuave,
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const _Etiqueta('CLASES POR MES', color: _kVioletaOscuro),
+              const Spacer(),
+              Text('$_anio',
+                  textScaler: escalaFechas(context),
+                  style: const TextStyle(fontFamily: 'Georgia', fontSize: 11, color: Colors.black54)),
+            ],
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            height: 130,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: List.generate(12, (i) {
+                final valor = _clasesPorMes[i];
+                final futuro = _anio > hoy.year || (_anio == hoy.year && i > hoy.month - 1);
+                final alto = futuro ? 0.0 : 90.0 * valor / maximo;
+                return Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      if (!futuro && valor > 0)
+                        Text('$valor',
+                            style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: _kVioletaOscuro)),
+                      const SizedBox(height: 2),
+                      Container(
+                        height: math.max(alto, futuro ? 0 : 3),
+                        margin: const EdgeInsets.symmetric(horizontal: 4),
+                        decoration: BoxDecoration(
+                          color: (i == hoy.month - 1 && _anio == hoy.year) ? _kVerdeAgua : _kVioleta,
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(_mesesCortos[i],
+                          textScaler: escalaFechas(context),
+                          style: TextStyle(fontSize: 10, color: futuro ? Colors.black26 : Colors.black54)),
+                    ],
+                  ),
+                );
+              }),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ─────────────── Racha: últimas 5 semanas ───────────────
+  Widget _cardRacha() {
     return _Card(
       color: _kLilaSuave,
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
@@ -637,38 +626,22 @@ class _MiRecorridoPageState extends State<MiRecorridoPage> {
           Container(
             width: 46,
             height: 46,
-            decoration: const BoxDecoration(
-              color: Colors.white,
-              shape: BoxShape.circle,
-            ),
-            child: const Icon(Icons.monitor_heart_outlined,
-                color: _kVioletaOscuro),
+            decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
+            child: const Icon(Icons.local_fire_department, color: Colors.deepOrange),
           ),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const _Etiqueta('ÚLTIMAS 5 SEMANAS', color: _kVioletaOscuro),
-              const SizedBox(height: 2),
-              Text(
-                'Viniste ${_ultimasSemanas.where((x) => x).length} de 5',
-                style: const TextStyle(
-                  fontFamily: 'Georgia',
-                  fontWeight: FontWeight.w700,
-                  fontSize: 18,
-                ),
-              ),
-              const Text(
-                '✓ = viniste al menos a 1 clase esa semana',
-                style: TextStyle(
-                  fontFamily: 'Georgia',
-                  fontSize: 10,
-                  color: Colors.black54,
-                ),
-              ),
-            ],
-          ),
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const _Etiqueta('TU RACHA', color: _kVioletaOscuro),
+                const SizedBox(height: 2),
+                Text(_racha == 1 ? '1 semana seguida' : '$_racha semanas seguidas',
+                    style: const TextStyle(fontFamily: 'Georgia', fontWeight: FontWeight.w700, fontSize: 17)),
+                const Text('✓ = viniste al menos a 1 clase esa semana',
+                    style: TextStyle(fontFamily: 'Georgia', fontSize: 10, color: Colors.black54)),
+              ],
+            ),
           ),
           Column(
             crossAxisAlignment: CrossAxisAlignment.end,
@@ -681,25 +654,15 @@ class _MiRecorridoPageState extends State<MiRecorridoPage> {
                           child: Container(
                             width: 20,
                             height: 20,
-                            decoration: BoxDecoration(
-                              color: ok ? _kVioleta : _kGrisAnillo,
-                              shape: BoxShape.circle,
-                            ),
-                            child: const Icon(Icons.check,
-                                size: 14, color: Colors.white),
+                            decoration: BoxDecoration(color: ok ? _kVioleta : _kGrisAnillo, shape: BoxShape.circle),
+                            child: const Icon(Icons.check, size: 14, color: Colors.white),
                           ),
                         ))
                     .toList(),
               ),
               const SizedBox(height: 6),
-              const Text(
-                'antes  →  esta semana',
-                style: TextStyle(
-                  fontFamily: 'Georgia',
-                  fontSize: 10,
-                  color: Colors.black54,
-                ),
-              ),
+              const Text('antes  →  esta semana',
+                  style: TextStyle(fontFamily: 'Georgia', fontSize: 10, color: Colors.black54)),
             ],
           ),
         ],
@@ -707,6 +670,65 @@ class _MiRecorridoPageState extends State<MiRecorridoPage> {
     );
   }
 
+  // ─────────────── Logros (insignias) ───────────────
+  Widget _cardLogros() {
+    final logros = _logros;
+    final conseguidos = logros.where((l) => l.conseguido).length;
+    return _Card(
+      color: _kLilaSuave,
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const _Etiqueta('TUS LOGROS', color: _kVioletaOscuro),
+              const Spacer(),
+              Text('$conseguidos de ${logros.length}',
+                  style: const TextStyle(fontFamily: 'Georgia', fontSize: 11, color: Colors.black54)),
+            ],
+          ),
+          const SizedBox(height: 12),
+          GridView.count(
+            crossAxisCount: 4,
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            mainAxisSpacing: 10,
+            crossAxisSpacing: 6,
+            childAspectRatio: 0.78,
+            children: logros.map((l) {
+              return Column(
+                children: [
+                  Container(
+                    width: 48,
+                    height: 48,
+                    decoration: BoxDecoration(
+                      color: l.conseguido ? _kVioleta : _kGrisAnillo,
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(l.icono, color: l.conseguido ? Colors.white : Colors.black26, size: 24),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    l.titulo,
+                    textAlign: TextAlign.center,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontFamily: 'Georgia',
+                      fontSize: 10,
+                      fontWeight: l.conseguido ? FontWeight.w700 : FontWeight.w400,
+                      color: l.conseguido ? _kVioletaOscuro : Colors.black45,
+                    ),
+                  ),
+                ],
+              );
+            }).toList(),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 // ───────────────────────── Widgets auxiliares ─────────────────────────
